@@ -55,7 +55,7 @@ export default function HomeClient({ projects }: { projects: ProjectSummary[] })
   }
 
   return (
-    <main className="home-shell relative min-h-screen overflow-x-clip">
+    <main className="home-shell relative min-h-screen shrink-0 overflow-x-clip">
       <div aria-hidden className="pointer-events-none absolute inset-0">
         <div className="home-grid absolute inset-0" />
       </div>
@@ -128,7 +128,7 @@ export default function HomeClient({ projects }: { projects: ProjectSummary[] })
           </form>
         </section>
 
-        <section className="mx-auto w-full max-w-5xl pb-10 pt-24">
+        <section className="mx-auto w-full max-w-5xl pb-20 pt-24">
           <div className="mb-5 flex items-end justify-between">
             <h2 className="text-lg font-bold tracking-tight text-slate-950 sm:text-xl">
               {t("Your apps")}
@@ -187,10 +187,6 @@ export default function HomeClient({ projects }: { projects: ProjectSummary[] })
             </div>
           )}
         </section>
-
-        <footer className="border-t border-slate-200/80 py-5 text-center font-mono text-[10px] uppercase tracking-[0.14em] text-slate-400">
-          {t("Molecule · dynamic Milo + worker agents · Vercel AI SDK · DeepSeek · Postgres")}
-        </footer>
       </div>
     </main>
   );
