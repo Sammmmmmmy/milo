@@ -1,6 +1,6 @@
-# 系统技术方案（Atoms Demo · 工作名 Molecule）
+# 系统技术方案（Atoms Demo · Milo）
 
-> **命名说明（2026-12-27）**：用户界面中的 `Lead` 已更名为 **Milo**；内部运行时、变量与事件仍使用 `lead` / `lead_tool`。本文历史段落中的 `Lead` 指同一个固定编排角色。
+> **命名说明（2026-12-27）**：产品名定为 **Milo**；固定的编排者也叫 **Milo**（内部运行时角色仍为 `Lead`，事件为 `lead_tool`）。为兼容已生成应用，注入 SDK 的标识符保留 `window.Molecule.db` / `window.Molecule.visitorId`。
 
 > 状态：Draft for review · P0 已实现并本地验证  
 > 日期：2026-12-26（2026-12-27 更新实现状态）  
@@ -297,7 +297,7 @@ DeepSeek API（deepseek-v4-pro / deepseek-flash）
 1. one-vote 语义：匿名浏览器 ID 去重（推荐）还是允许重复投。
 2. 数据模型：投票计数用 `increment`（推荐）还是拆表。
 3. 匿名 ID 所有权：清 cookie 丢编辑权是否可接受。
-4. 产品名（Molecule 为工作名，待定）与公开 URL 前缀。
+4. 产品名已定为 Milo；公开 URL 前缀待部署时确定；SDK 标识符保留 `window.Molecule.*` 兼容旧应用。
 5. P0 优先级确认：Plan 卡片/队列等一律后置。
 6. Vercel / Neon 账号与最终部署时间。
 

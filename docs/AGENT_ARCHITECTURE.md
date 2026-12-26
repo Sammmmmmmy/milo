@@ -1,6 +1,6 @@
 # Agent 架构：Milo（Lead）+ 动态 Workers
 
-> **命名说明（2026-12-27）**：用户界面与文档中的 `Lead` 已更名为 **Milo**；内部运行时/变量/数据库事件仍使用 `lead` / `lead_tool` 命名。下文历史调研中的 `Lead` 指同一个固定编排角色。
+> **命名说明（2026-12-27）**：产品名定为 **Milo**；固定的编排者也叫 **Milo**（内部运行时/变量/数据库事件仍使用 `lead` / `lead_tool`）。为兼容已生成应用，SDK 标识符保留 `window.Molecule.db` / `window.Molecule.visitorId`。下文历史调研中的 `Lead` 指同一个固定编排角色。
 >
 > 状态：Draft for review（调研后修订版）  
 > 运行时决定：**Vercel AI SDK 7（ToolLoopAgent）**，已确认  

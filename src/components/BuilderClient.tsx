@@ -566,7 +566,7 @@ export default function BuilderClient({
             <span className="grid h-8 w-8 place-items-center rounded-xl bg-indigo-600 text-sm font-black text-white">
               M
             </span>
-            <span className="text-sm font-bold tracking-tight text-slate-900">Molecule</span>
+            <span className="text-sm font-bold tracking-tight text-slate-900">Milo</span>
           </Link>
           <span className="hidden h-5 w-px bg-slate-200 sm:block" />
           <div className="min-w-0">

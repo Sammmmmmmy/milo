@@ -1,10 +1,12 @@
-# Molecule — Atoms-style App Builder
+# Milo — Atoms-style App Builder
 
-> 用自然语言描述一个应用，**Milo**（运行时内部角色 `Lead`）在运行时创建 worker，生成可交互、带真实 Postgres 数据的单文件 Web App，并提供版本历史、回滚和公开链接。无登录、无 AI 自检。
+> 用自然语言描述一个应用，**Milo**（产品名，同时是固定的编排者；运行时内部角色 `Lead`）在运行时创建 worker，生成可交互、带真实 Postgres 数据的单文件 Web App，并提供版本历史、回滚和公开链接。无登录、无 AI 自检。
+
+> **品牌命名**：产品名已定为 **Milo**（曾用工作名 Molecule）；为兼容已生成应用，注入 SDK 的标识符保留 `window.Molecule.db` / `window.Molecule.visitorId`。
 
 **Status**: P0 本地实现完成并通过端到端验证；对话区重做（Milo 命名、折叠执行过程、worker 分支、状态点、版本卡内嵌对话框）已实现并完成真实 run 验证；待部署到 Railway + Postgres（当前本地预览：`http://localhost:3000`）。部署方式见 [Deploy](#deploy)。
 
-![Molecule home: minimal Next.js-style landing](spikes/screenshots/final-home-milo-zh.png)
+![Milo home: minimal Next.js-style landing](spikes/screenshots/final-home-milo-zh.png)
 
 ![Milo chat with collapsible execution and version card](spikes/screenshots/final-builder-milo-zh.png)
 
@@ -140,6 +142,7 @@ pnpm build && pnpm start
 > 以下为历史与当前验证记录；旧记录中的 `Lead` 是 Milo 的内部角色名，`Working Process` / worker lane 是旧版对话 UI，已被当前执行过程 UI 取代。
 
 - **首页重做（2026-12-27，当前）**：Next.js 风格浅色极简——白底、细网格、居中大标题、黑字 + 单一蓝色强调、扁平白色输入卡和应用卡片；**无黑色背景、无渐变光晕、无渐变文字/按钮、无 3D**；去掉品牌副标题、右上角标签、顶部说明条、`无需登录。`、应用区说明等文案；保留标题、输入表单、示例与「你的应用」；中英文与移动端无横向溢出验证通过。
+- **品牌更名（2026-12-27，当前）**：产品名由 Molecule 改为 **Milo**；页面标题、首页/构建台 Logo、Code 视图虚拟 README、Agent prompt、README/技术文档同步；为兼容已生成应用，`window.Molecule.db` / `window.Molecule.visitorId` 标识符保留。历史生成应用 v1–v8 的页脚仍为旧品牌，后续新生成/修改生效。
 - **对话区重做（2026-12-27，当前）**：Milo 命名；默认折叠 `查看执行过程`，展开为 `收起执行过程`；左侧单竖线 + 每个 worker 一根横线，横线与名字后的状态点对齐；状态点绿/橙/红；worker 分支只展示目标、执行过程（实际工具调用，如写入应用）、总结；版本 v8 现有版本卡内嵌在 Milo 对话框内；移除旧 Working Process、worker 卡片、`1/2` 序号、`串行` 文案、聊天区工作流入口；真实 v8 run 与一次临时新应用 live run 验证（运行中橙色点、成功后折叠、版本卡、预览、工作流 Milo 节点、中英文）；临时项目已清理。
 - 生成：Lead → 动态 worker `Poll App Builder` → `commit_schema`（polls / options / votes）→ `write_app`；产出单文件 app。
 - 迭代：`Update the app: header gradient + emerald buttons` → 版本 2；schema 不变。
@@ -245,6 +248,7 @@ docs/                            技术方案与 Agent 架构
 - **内联素材不单独展示**：应用中的 SVG / 图片以内联形式存在 `index.html` 中，Code 视图不创建 `assets/` 文件夹；不能引用外部图片/CDN。现有投票应用 v6 的中文界面内含 5 个内联 SVG 装饰，但它们不是独立文件。
 - **语言**：平台 UI 支持中文/English；应用内容语言在生成/编辑时由当前 UI 语言决定，已有版本不会自动重写。
 - **多 worker 仍为串行**：运行时单写者锁保证 worker 依次执行（最多 3 个）；对话区用缩进分支和状态点表达顺序，不显示「串行」文字；工作流画布仍用串行链和「创建」/「串行」边，不表示并行。
+- **品牌迁移边界**：产品名已改为 Milo；运行时 SDK 标识符仍为 `window.Molecule.*`（兼容旧应用）；历史版本 v1–v8 的生成应用页脚仍是旧名 Molecule，尚未重写历史版本。
 - **对话区只展示最新一轮执行过程**：聊天区只保留消息历史，最新 run 的 tasks/events 用于执行过程；更早 run 的完整任务/工具/最终回复在「工作流」Tab 回放；刷新后不保留旧版展开状态。
 - **错误处理**：工具校验错误回传给模型修复；worker 失败后该分支显示红色状态点与真实错误；整个 run 失败时显示红色状态点和错误文本。没有重试/取消按钮，失败后需要重新发送；`worker_tool` 事件只持久化工具名，不单独记录每次工具调用失败，因此执行过程不展示工具级重试细节。
 - **工作流为只读回放**：画布 Tab 读取已持久化的 run/task/event/artifact；不提供重跑、取消、编辑或跨项目聚合；每 2 秒轮询（不是 SSE），最多展示最近 20 次 run；模型名未单独持久化，展示的是已记录的工具/事件/usage。

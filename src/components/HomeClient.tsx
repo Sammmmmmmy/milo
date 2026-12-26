@@ -64,7 +64,7 @@ export default function HomeClient({ projects }: { projects: ProjectSummary[] })
         <header className="flex items-center justify-between gap-3">
           <Link href="/" className="group inline-flex items-center gap-2.5">
             <span className="home-logo">M</span>
-            <span className="text-lg font-bold tracking-tight text-slate-950">Molecule</span>
+            <span className="text-lg font-bold tracking-tight text-slate-950">Milo</span>
           </Link>
           <LanguageToggle />
         </header>

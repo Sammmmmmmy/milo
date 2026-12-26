@@ -2,8 +2,8 @@ import type { Metadata } from "next";
 import "./globals.css";
 
 export const metadata: Metadata = {
-  title: "Molecule — Atoms Demo",
-  description: "Build apps by describing them. Dynamic lead and worker agents generate persistent web apps.",
+  title: "Milo — Atoms Demo",
+  description: "Describe an app and Milo builds it with dynamic worker agents, real Postgres data and versions.",
 };
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
