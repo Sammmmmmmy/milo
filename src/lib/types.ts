@@ -40,11 +40,18 @@ export type ProjectSummary = {
   updatedAt: string;
 };
 
+export type MessageImage = {
+  dataUrl: string;
+  name: string;
+  mime: string;
+};
+
 export type Message = {
   id: string;
   projectId: string;
   role: "user" | "assistant";
   content: string;
+  images: MessageImage[];
   createdAt: string;
 };
 

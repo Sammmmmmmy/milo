@@ -304,6 +304,7 @@ DeepSeek API（deepseek-v4-pro / deepseek-flash）
 - 与本文的偏差：投票计数通过 SDK `increment` 原子更新；每浏览器身份通过 `visitorId`；Lead 最多 3 workers、6 steps，worker 10 steps；本地方案用 Docker Postgres。
 - 后续增强（2026-12-27）：平台 UI 支持中英文切换（cookie + Accept-Language）；chat 请求带 `language`，Lead/worker 按当前语言回复并生成对应语言的应用文案；旧版本应用内容不自动翻译。
 - 后续增强（2026-12-27）：Atoms 风格 Code 视图（`app/` 虚拟文件树 / 标签 / 行号 / highlight.js 语法高亮 / 复制下载）；不展示 `assets/` 文件夹——源码是单文件 HTML，内联 SVG/图片保留在 `index.html` 中；Team Polls 已生成 v3 中文版。
+- 后续增强（2026-12-27）：对话图片上传。`messages.images` JSONB 保存压缩后的 data URL；构建台支持选择/粘贴/拖拽，最多 4 张；Lead 以真实多模态 messages 读取对话（最近 8 条），worker 接收最近用户消息里的图片；含图时自动切到 `deepseek-v4-flash-vision-exp`（`VISION_MODEL` 可覆盖）。已验证：图片问答、跨轮图片追问、vision worker 参考截图生成 v4；图片仅作为对话上下文，不进入生成应用源码。
 
 ## 17. 参考
 

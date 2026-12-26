@@ -1,4 +1,5 @@
 import { ToolLoopAgent, isStepCount, tool } from "ai";
+import type { ModelMessage } from "ai";
 import { createDeepSeek } from "@ai-sdk/deepseek";
 import { z } from "zod";
 import { validateAppHtml } from "../app-validation";
@@ -22,6 +23,7 @@ import {
   CAPABILITIES,
   type Capability,
   type Message,
+  type MessageImage,
   type Project,
   type Version,
   type WorkerSpec,
@@ -82,6 +84,10 @@ function workerModelId(profile?: "fast" | "quality"): string {
   return process.env.WORKER_MODEL || "deepseek-v4-pro";
 }
 
+function visionModelId(): string {
+  return process.env.VISION_MODEL || "deepseek-v4-flash-vision-exp";
+}
+
 function truncate(value: string, max: number): string {
   if (value.length <= max) return value;
   return `${value.slice(0, max)}\n...[truncated]`;
@@ -123,28 +129,76 @@ function platformSectionForSchema(schemaJson: string, schemaRevision: number): s
 ${schemaJson}`;
 }
 
-function renderHistory(messages: Message[]): string {
-  if (!messages.length) return "(no previous messages)";
-  return messages
-    .slice(-8)
-    .map((message) => {
-      const label = message.role === "user" ? "User" : "Assistant";
-      return `${label}:\n${truncate(message.content, 3000)}`;
-    })
-    .join("\n\n");
+type UserContentPart =
+  | { type: "text"; text: string }
+  | { type: "file"; mediaType: string; data: string };
+
+function parseImageDataUrl(dataUrl: string): { mime: string; base64: string } | null {
+  const match = /^data:(image\/(?:png|jpeg|jpg|webp|gif));base64,([\s\S]+)$/i.exec(dataUrl);
+  if (!match) return null;
+  return {
+    mime: match[1].toLowerCase() === "image/jpg" ? "image/jpeg" : match[1].toLowerCase(),
+    base64: match[2],
+  };
+}
+
+function buildUserContent(message: Message, language: "en" | "zh"): UserContentPart[] {
+  const parts: UserContentPart[] = [];
+  const text = message.content.trim();
+  if (text) parts.push({ type: "text", text });
+  for (const image of message.images) {
+    const parsed = parseImageDataUrl(image.dataUrl);
+    if (parsed) parts.push({ type: "file", mediaType: parsed.mime, data: parsed.base64 });
+  }
+  if (!parts.some((part) => part.type === "text")) {
+    parts.unshift({
+      type: "text",
+      text:
+        language === "zh"
+          ? "（用户上传了图片，没有附加文字说明。）"
+          : "(The user attached image(s) without a text message.)",
+    });
+  }
+  return parts;
+}
+
+function buildLeadMessages(messages: Message[], language: "en" | "zh"): ModelMessage[] {
+  return messages.slice(-8).map((message): ModelMessage => {
+    if (message.role === "assistant") {
+      return { role: "assistant", content: message.content };
+    }
+    return { role: "user", content: buildUserContent(message, language) };
+  });
+}
+
+function collectRecentImages(messages: Message[], max = 4): MessageImage[] {
+  const images: MessageImage[] = [];
+  for (let index = messages.length - 1; index >= 0 && images.length < max; index -= 1) {
+    const message = messages[index];
+    if (message.role !== "user") continue;
+    for (const image of message.images) {
+      if (images.length < max) images.push(image);
+    }
+  }
+  return images.reverse();
+}
+
+function hasImages(messages: Message[]): boolean {
+  return messages.slice(-8).some((message) => message.role === "user" && message.images.length > 0);
 }
 
 function buildLeadInstructions(input: {
   project: Project;
   currentVersion: Version | null;
-  history: Message[];
   language: "en" | "zh";
 }): string {
-  const { project, currentVersion, history, language } = input;
+  const { project, currentVersion, language } = input;
   const schemaJson = JSON.stringify(project.schemaSnapshot, null, 2);
   return `You are the Lead Agent for Molecule, an app-building platform.
 
 Preferred user-facing language: ${languageName(language)}. Write your final reply in ${languageName(language)}. When delegating, instruct workers to write all generated app UI copy (labels, buttons, empty states, messages) in ${languageName(language)}. Keep technical identifiers (table/column names, SDK method names) in English.
+
+Users can attach images to chat messages; attached images are part of the conversation. Inspect them directly when they are relevant, and pass visual requirements to workers in the brief.
 
 You plan, delegate, and review. You do NOT write app code or database schemas yourself.
 You have only three tools:
@@ -164,7 +218,7 @@ Platform constraints:
 - Single writer: workers run one at a time. Do not create parallel writer workers.
 - Use at most 3 workers for a request; usually 1 is enough. A planning worker with ["read","artifact"] is optional for complex new apps; pass its artifact IDs to the builder via inputArtifactIds.
 - If a worker returns ok=false (for example, it has app capability but produced no version), you may retry once with specific feedback. Then report the failure honestly.
-- The user message is provided as the prompt. Use the conversation history and state below for context.
+- The conversation is provided as chat messages. Use it and the project state below for context; image attachments are included in those messages.
 
 Current project state:
 Project: ${project.name} (${project.id})
@@ -178,9 +232,6 @@ Current version: ${
   }
 Published version ID: ${project.publishedVersionId ?? "none"}
 Version count: ${project.schemaSnapshot ? "see project state" : "unknown"}
-
-Recent conversation:
-${renderHistory(history)}
 
 Your final reply must be concise and must only claim what was actually built or changed. Mention the version number if a new version was created. Do not paste the generated HTML in your reply.`;
 }
@@ -227,6 +278,7 @@ function buildWorkerInstructions(input: {
 
   return `You are a worker agent for Molecule, an app-building platform.
 User-facing app language: ${languageName(language)}. Write all labels, buttons, helper text, empty states, and messages in ${languageName(language)}. Set <html lang="${appLanguageCode(language)}">. Technical identifiers (table/column names, SDK method names) stay English.
+If the task message includes image attachments, use them as visual reference and design material. Do not fetch external images or embed remote URLs; recreate visuals with inline SVG/CSS or data URIs.
 Your role title, generated by the Lead: ${spec.roleTitle}
 Your objective: ${spec.objective}
 
@@ -315,11 +367,6 @@ export async function executeAgentRun(
     const project = await getProject(projectId);
     if (!project) throw new Error("Project not found");
     const messages = await getProjectMessages(projectId);
-    const last = messages[messages.length - 1];
-    const history =
-      last && last.role === "user" && last.content === userMessage
-        ? messages.slice(0, -1)
-        : messages;
     const currentVersion = await getCurrentVersion(projectId);
 
     await emit({ type: "run_started", runId, projectId });
@@ -391,7 +438,10 @@ export async function executeAgentRun(
               spec.includeCurrentApp === true ||
               (spec.includeCurrentApp === undefined &&
                 spec.capabilities.includes("app"));
-            const workerModel = workerModelId(spec.modelProfile);
+            const workerImages = collectRecentImages(messages, 4);
+            const workerModel = workerImages.length
+              ? visionModelId()
+              : workerModelId(spec.modelProfile);
 
             const workerTools: Record<string, any> = {};
             if (spec.capabilities.includes("read")) {
@@ -545,8 +595,17 @@ export async function executeAgentRun(
               },
             });
 
+            const workerContent: UserContentPart[] = [
+              { type: "text", text: spec.objective },
+              ...workerImages.flatMap((image) => {
+                const parsed = parseImageDataUrl(image.dataUrl);
+                return parsed
+                  ? [{ type: "file" as const, mediaType: parsed.mime, data: parsed.base64 }]
+                  : [];
+              }),
+            ];
             const result = await worker.generate({
-              prompt: spec.objective,
+              messages: [{ role: "user", content: workerContent }],
             });
             const summary = result.text?.trim() || "";
             const appError =
@@ -615,12 +674,12 @@ export async function executeAgentRun(
       },
     });
 
+    const leadMessages = buildLeadMessages(messages, language);
     const lead = new ToolLoopAgent({
-      model: provider(leadModelId()),
+      model: provider(hasImages(messages) ? visionModelId() : leadModelId()),
       instructions: buildLeadInstructions({
         project,
         currentVersion,
-        history,
         language,
       }),
       tools: {
@@ -646,7 +705,7 @@ export async function executeAgentRun(
       },
     });
 
-    const result = await lead.generate({ prompt: userMessage });
+    const result = await lead.generate({ messages: leadMessages });
     const finalText = result.text?.trim();
     if (!finalText) throw new Error("Lead returned an empty response");
     await finishRunSuccess(runId, finalText, result.usage);

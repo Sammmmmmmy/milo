@@ -6,7 +6,9 @@
 
 ![Molecule builder](spikes/screenshots/final-builder.png)
 
-![Published Team Polls app](spikes/screenshots/final-public.png)
+![Published Team Polls app (v4, Chinese)](spikes/screenshots/final-public-v4-zh.png)
+
+![Image upload in chat](spikes/screenshots/final-image-upload-zh.png)
 
 ![Atoms-style code viewer](spikes/screenshots/final-code-zh.png)
 
@@ -25,6 +27,7 @@
 - **运行时隔离**：生成应用运行在 `sandbox="allow-scripts"` iframe 中，没有 same-origin、cookies、localStorage、任意网络请求；数据只能通过注入 SDK 的 postMessage 桥访问。
 - **确定性校验**：`write_app` 用 `parse5` + `acorn` 检查 HTML 结构、JS 语法、禁用 API、外链资源和 SDK 使用；不包含 AI QA。
 - **每浏览器匿名 ID**：宿主给每个浏览器一个随机 `visitorId`（存在宿主页面的 localStorage），可用于“每浏览器一票”等场景；它不是登录或鉴权。
+- **对话图片上传（多模态）**：构建台输入框左下角「图片」按钮，支持选择、粘贴、拖拽 PNG/JPG/WebP/GIF，最多 4 张；大图会先在浏览器压缩到最长边 1600px 的 JPEG。图片随消息存进 `messages.images`、显示在对话里；含图对话自动切换到 `deepseek-v4-flash-vision-exp`，Lead 和 worker 都能看图；后续纯文字追问仍可引用最近的图片。图片是对话输入，不会成为应用的独立素材，也不是 AI 生图/素材库功能。
 - **中英文切换**：首页/构建台右上角可切换 `中文` / `EN`；通过 cookie 记忆，优先跟随浏览器 `Accept-Language`，服务端初始渲染不闪烁。界面、Working Process、版本区、Data 区均已翻译；新生成的应用文案与 Lead 回复跟随当前语言（旧应用内容不会自动翻译）。
 - **Atoms 风格 Code 视图**：`app/` 文件夹 + 文件标签 + 行号 + 语法高亮（highlight.js）+ 复制/下载/下载单文件应用。当前生成物是单文件 HTML，因此 `app/styles.css`、`app/app.js`、`app/schema.json`、`app/README.md` 是**虚拟拆分视图**；`app/index.html` 是唯一构建产物。内联 SVG 仍保留在 `index.html` 中，Code 视图不单独展示 `assets/` 文件夹（源码里没有独立素材目录）。界面会明确标注“单文件应用 · 虚拟视图”。
 
@@ -37,7 +40,7 @@
 | 框架 | Next.js 16.5.3 App Router、React 19.3.1、TypeScript |
 | 样式 | Tailwind CSS 4.3.3 |
 | Agent 运行时 | Vercel AI SDK 7.1.20 `ToolLoopAgent` + `@ai-sdk/deepseek` 3.0.105 |
-| 模型 | DeepSeek `deepseek-v4-pro`（Lead / 写代码 worker）、`deepseek-v4-flash`（可选 fast worker） |
+| 模型 | DeepSeek `deepseek-v4-pro`（Lead / 写代码 worker）、`deepseek-v4-flash`（可选 fast worker）、`deepseek-v4-flash-vision-exp`（含图片对话自动切换） |
 | 数据库 | Postgres（本地 Docker；部署 Railway Postgres 或 Neon） |
 | 校验 | `parse5`、`acorn`、`acorn-walk`、`zod` |
 | 部署 | Railway（推荐；免费计划、无需信用卡） + Postgres；Vercel 也可运行但注册被 +86 短信验证卡住 |
@@ -65,7 +68,7 @@ Next.js (Vercel AI SDK ToolLoopAgent)
   └─ Version / Publish / Rollback
         │
 Postgres
-  ├─ platform tables: projects, messages, versions, agent_runs, agent_tasks,
+  ├─ platform tables: projects, messages (text + images), versions, agent_runs, agent_tasks,
   │                    agent_events, artifacts, app_schema_migrations
   └─ app_<id> schemas: generated app tables (additive-only)
 ```
@@ -132,6 +135,8 @@ pnpm build && pnpm start
 - 版本：`current_version_id` 与 `published_version_id` 独立；发布 v2 → 回滚到 v1（public 仍是 v2）→ 发布 v1；版本数量/内容正确。
 - 公开页：`/p/<id>` 可访问，iframe 内运行生成应用，数据通过 API 读取。
 - 构建：`pnpm build` 通过；`pnpm start` 下首页/构建台/公开页无 hydration error。
+- 图片对话（2026-12-27）：上传首页截图问“左上角品牌名” → Lead 回答 `Molecule`（消息 `images` 持久化，刷新后仍显示）；不附图片追问副标题 → 仍能引用上一张图，回答 `Atoms 风格应用生成器`。
+- 图片 + worker：上传截图并要求“参考截图改配色” → vision worker 读取图片并产出 v4（21s），保留 5 个内联 SVG 与全部功能；发布 v4，公开页中文显示正常、一票逻辑正常。
 - 已知限制见下文。
 
 ---
@@ -149,7 +154,7 @@ Railway 免费计划无需信用卡（官方 Free/Trial 都不需要），免费
 3. 环境变量：
    - `DEEPSEEK_API_KEY`
    - `DATABASE_URL`
-   - 可选：`LEAD_MODEL` / `WORKER_MODEL` / `FAST_MODEL`
+   - 可选：`LEAD_MODEL` / `WORKER_MODEL` / `FAST_MODEL` / `VISION_MODEL`
 4. 构建 `pnpm build`，启动 `pnpm start`（`railway.json` 已配置 startCommand/healthcheck）。
 5. Railway 会生成 `*.up.railway.app` 域名；打开首页创建/查看应用，发布后得到 `/p/<projectId>` 公开链接。
 
@@ -163,6 +168,7 @@ Railway 免费计划无需信用卡（官方 Free/Trial 都不需要），免费
 | `DATABASE_URL` | 是 | Postgres 连接串；本地 / Railway / Neon |
 | `DEEPSEEK_BASE_URL` | 否 | 自定义 DeepSeek 兼容地址 |
 | `LEAD_MODEL` / `WORKER_MODEL` / `FAST_MODEL` | 否 | 模型覆盖 |
+| `VISION_MODEL` | 否 | 含图片对话时使用的视觉模型，默认 `deepseek-v4-flash-vision-exp` |
 
 `.env` 已被 gitignore；不要提交密钥。
 
@@ -206,6 +212,7 @@ docs/                            技术方案与 Agent 架构
 - **数据共享**：生成应用的数据对所有访问者共享，适配“就当一个用户”的设定。
 - **schema 只增不改**：最多 4 张表、每表 8 列；只支持简单类型与无 FK；不能 drop/rename/改类型。
 - **回滚只回代码**：不恢复 schema 和数据；提示用户重新发布当前版本。
+- **图片仅作为对话上下文**：每消息最多 4 张，单张 data URL ≤ 2.5MB、总量 ≤ 6MB；浏览器会压缩大图；支持 PNG/JPG/WebP/GIF，不支持 SVG；图片存 Postgres `messages.images`，不会进入生成应用的 assets，也不提供 AI 生图或图片素材库。含图对话会切换视觉模型，成本和输出质量与 `deepseek-v4-pro` 不同。
 - **无 AI QA**：`write_app` 是确定性静态校验；不保证生成应用的功能完全正确，也不做自动修复。
 - **单实例/串行**：每个项目用进程内锁串行化 worker；单机演示足够；多实例部署需要换成 DB advisory lock。
 - **写锁与多标签页**：同一项目同时发起多个 run 的行为未做互斥；P0 假定单用户。
@@ -214,7 +221,7 @@ docs/                            技术方案与 Agent 架构
 - **无登录/无所有权**：任何知道 `/projects/<id>` 的人都可以编辑/发布；这是“无登录 + 单用户 Demo”的取舍。
 - **生成应用功能**：不支持任意 npm、后端服务、WebSocket、外部网络；仅单文件 HTML + 平台 SDK。
 - **Code 视图是虚拟拆分**：`styles.css` / `app.js` 从 `index.html` 中提取，并非磁盘上的多文件项目；`app/index.html` 是唯一构建产物。生成物保持单文件 HTML，不升级为多文件 file bundle；Code 视图只做文件夹形式展示。
-- **内联素材不单独展示**：应用中的 SVG / 图片以内联形式存在 `index.html` 中，Code 视图不创建 `assets/` 文件夹；不能引用外部图片/CDN。现有投票应用 v3 的中文界面内含 5 个内联 SVG 装饰，但它们不是独立文件。
+- **内联素材不单独展示**：应用中的 SVG / 图片以内联形式存在 `index.html` 中，Code 视图不创建 `assets/` 文件夹；不能引用外部图片/CDN。现有投票应用 v4 的中文界面内含 5 个内联 SVG 装饰，但它们不是独立文件。
 - **语言**：平台 UI 支持中文/English；应用内容语言在生成/编辑时由当前 UI 语言决定，已有版本不会自动重写。
 
 ---

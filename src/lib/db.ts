@@ -51,8 +51,11 @@ async function createPlatformSchema(client: PoolClient): Promise<void> {
         project_id text NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
         role text NOT NULL CHECK (role IN ('user', 'assistant')),
         content text NOT NULL,
+        images jsonb NOT NULL DEFAULT '[]'::jsonb,
         created_at timestamptz NOT NULL DEFAULT now()
       );
+
+      ALTER TABLE messages ADD COLUMN IF NOT EXISTS images jsonb NOT NULL DEFAULT '[]'::jsonb;
 
       CREATE TABLE IF NOT EXISTS versions (
         id text PRIMARY KEY,

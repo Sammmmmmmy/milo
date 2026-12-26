@@ -12,6 +12,7 @@ import type {
   AgentEvent,
   AgentTask,
   Message,
+  MessageImage,
   Project,
   ProjectState,
   Version,
@@ -73,6 +74,57 @@ function toUiEvents(events: AgentEvent[]): UiEvent[] {
   }));
 }
 
+const MAX_IMAGE_COUNT = 4;
+const MAX_IMAGE_DATA_URL_CHARS = 2_500_000;
+const MAX_IMAGE_FILE_BYTES = 12 * 1024 * 1024;
+const ACCEPTED_IMAGE_TYPES = new Set(["image/png", "image/jpeg", "image/webp", "image/gif"]);
+
+function readFileAsDataUrl(file: File): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result ?? ""));
+    reader.onerror = () => reject(new Error("unreadable"));
+    reader.readAsDataURL(file);
+  });
+}
+
+function loadImageElement(dataUrl: string): Promise<HTMLImageElement> {
+  return new Promise((resolve, reject) => {
+    const image = new Image();
+    image.onload = () => resolve(image);
+    image.onerror = () => reject(new Error("unreadable"));
+    image.src = dataUrl;
+  });
+}
+
+async function fileToMessageImage(file: File): Promise<MessageImage> {
+  if (!ACCEPTED_IMAGE_TYPES.has(file.type)) throw new Error("unsupported");
+  if (file.size > MAX_IMAGE_FILE_BYTES) throw new Error("too-large");
+  const original = await readFileAsDataUrl(file);
+  if (file.type === "image/gif" || file.size <= 900_000) {
+    if (original.length > MAX_IMAGE_DATA_URL_CHARS) throw new Error("too-large");
+    return { dataUrl: original, name: file.name || "image", mime: file.type };
+  }
+
+  const image = await loadImageElement(original);
+  const scale = Math.min(1, 1600 / Math.max(image.naturalWidth, image.naturalHeight));
+  const canvas = document.createElement("canvas");
+  canvas.width = Math.max(1, Math.round(image.naturalWidth * scale));
+  canvas.height = Math.max(1, Math.round(image.naturalHeight * scale));
+  const context = canvas.getContext("2d");
+  if (!context) throw new Error("unreadable");
+  context.fillStyle = "#ffffff";
+  context.fillRect(0, 0, canvas.width, canvas.height);
+  context.drawImage(image, 0, 0, canvas.width, canvas.height);
+  const compressed = canvas.toDataURL("image/jpeg", 0.84);
+  if (compressed.length > MAX_IMAGE_DATA_URL_CHARS) throw new Error("too-large");
+  return {
+    dataUrl: compressed,
+    name: `${(file.name || "image").replace(/\.[^.]+$/, "")}.jpg`,
+    mime: "image/jpeg",
+  };
+}
+
 async function consumeSse(
   response: Response,
   onEvent: (event: Record<string, unknown>) => void,
@@ -128,6 +180,8 @@ export default function BuilderClient({
   );
   const [tab, setTab] = useState<Tab>("preview");
   const [input, setInput] = useState("");
+  const [attachments, setAttachments] = useState<MessageImage[]>([]);
+  const [attachmentError, setAttachmentError] = useState<string | null>(null);
   const [running, setRunning] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -135,6 +189,7 @@ export default function BuilderClient({
   const autoSentRef = useRef(false);
   const eventSeq = useRef(0);
   const scrollRef = useRef<HTMLDivElement>(null);
+  const fileInputRef = useRef<HTMLInputElement>(null);
   const { language, t } = useLanguage();
 
   const projectId = project.id;
@@ -166,11 +221,52 @@ export default function BuilderClient({
     applyState(state, selectCurrent);
   }
 
+  async function addFiles(files: File[]): Promise<void> {
+    if (running || busy) return;
+    setAttachmentError(null);
+    const imageFiles = files.filter((file) => file.type.startsWith("image/"));
+    if (!imageFiles.length) {
+      setAttachmentError(t("Unsupported image type"));
+      return;
+    }
+    const remaining = MAX_IMAGE_COUNT - attachments.length;
+    if (remaining <= 0) {
+      setAttachmentError(t("Up to 4 images per message"));
+      return;
+    }
+    if (imageFiles.length > remaining) {
+      setAttachmentError(t("Up to 4 images per message"));
+    }
+    const results: MessageImage[] = [];
+    for (const file of imageFiles.slice(0, remaining)) {
+      try {
+        results.push(await fileToMessageImage(file));
+      } catch (err) {
+        const code = err instanceof Error ? err.message : "";
+        setAttachmentError(
+          t(
+            code === "unsupported"
+              ? "Unsupported image type"
+              : code === "too-large"
+                ? "Image is too large"
+                : "Could not read image",
+          ),
+        );
+      }
+    }
+    if (results.length) {
+      setAttachments((previous) => [...previous, ...results].slice(0, MAX_IMAGE_COUNT));
+    }
+  }
+
   async function sendMessage(override?: string): Promise<void> {
     const text = (override ?? input).trim();
-    if (!text || running) return;
+    const pendingImages = attachments;
+    if ((!text && !pendingImages.length) || running) return;
     const optimisticId = `temp_${Date.now()}`;
     setInput("");
+    setAttachments([]);
+    setAttachmentError(null);
     setError(null);
     setStatus(t("Starting agent run…"));
     setRunning(true);
@@ -184,6 +280,7 @@ export default function BuilderClient({
         projectId,
         role: "user",
         content: text,
+        images: pendingImages,
         createdAt: new Date().toISOString(),
       },
     ]);
@@ -208,6 +305,7 @@ export default function BuilderClient({
               projectId,
               role: "assistant",
               content,
+              images: [],
               createdAt: new Date().toISOString(),
             },
           ]);
@@ -280,7 +378,7 @@ export default function BuilderClient({
       const response = await fetch(`/api/projects/${projectId}/chat`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ message: text, language }),
+        body: JSON.stringify({ message: text, language, images: pendingImages }),
       });
       if (!response.ok) {
         const payload = (await response.json().catch(() => ({}))) as { error?: string };
@@ -605,7 +703,23 @@ export default function BuilderClient({
                 message.role === "user" ? (
                   <div key={message.id} className="flex justify-end">
                     <div className="max-w-[92%] rounded-2xl rounded-br-md bg-indigo-600 px-3.5 py-2.5 text-sm leading-6 text-white shadow-sm">
-                      <div className="whitespace-pre-wrap break-words">{message.content}</div>
+                      {message.images?.length ? (
+                        <div className={`flex flex-wrap gap-2 ${message.content ? "mb-2" : ""}`}>
+                          {message.images.map((image, index) => (
+                            // eslint-disable-next-line @next/next/no-img-element
+                            <img
+                              key={`${message.id}-image-${index}`}
+                              src={image.dataUrl}
+                              alt={image.name}
+                              title={image.name}
+                              className="max-h-48 max-w-full rounded-xl border border-white/25 object-contain sm:max-w-[260px]"
+                            />
+                          ))}
+                        </div>
+                      ) : null}
+                      {message.content ? (
+                        <div className="whitespace-pre-wrap break-words">{message.content}</div>
+                      ) : null}
                     </div>
                   </div>
                 ) : (
@@ -660,10 +774,64 @@ export default function BuilderClient({
                 {status || t("Working…")}
               </div>
             ) : null}
-            <div className="rounded-2xl border border-slate-200 bg-white p-2 shadow-sm focus-within:border-indigo-300 focus-within:ring-2 focus-within:ring-indigo-100">
+            <div
+              onDragOver={(event) => event.preventDefault()}
+              onDrop={(event) => {
+                event.preventDefault();
+                const files = Array.from(event.dataTransfer.files).filter((file) =>
+                  file.type.startsWith("image/"),
+                );
+                if (files.length) void addFiles(files);
+              }}
+              className="rounded-2xl border border-slate-200 bg-white p-2 shadow-sm focus-within:border-indigo-300 focus-within:ring-2 focus-within:ring-indigo-100"
+            >
+              {attachments.length || attachmentError ? (
+                <div className="mb-2 px-1">
+                  {attachments.length ? (
+                    <div className="flex flex-wrap gap-2">
+                      {attachments.map((image, index) => (
+                        <div key={`${image.name}-${index}`} className="relative">
+                          {/* eslint-disable-next-line @next/next/no-img-element */}
+                          <img
+                            src={image.dataUrl}
+                            alt={image.name}
+                            title={image.name}
+                            className="h-16 w-16 rounded-lg border border-slate-200 object-cover"
+                          />
+                          <button
+                            type="button"
+                            aria-label={t("Remove image")}
+                            title={t("Remove image")}
+                            onClick={() =>
+                              setAttachments((previous) =>
+                                previous.filter((_, itemIndex) => itemIndex !== index),
+                              )
+                            }
+                            className="absolute -right-1.5 -top-1.5 grid h-5 w-5 place-items-center rounded-full bg-slate-900 text-[11px] font-bold text-white shadow hover:bg-slate-700"
+                          >
+                            ×
+                          </button>
+                        </div>
+                      ))}
+                    </div>
+                  ) : null}
+                  {attachmentError ? (
+                    <p className="mt-1 text-[11px] text-red-600">{attachmentError}</p>
+                  ) : null}
+                </div>
+              ) : null}
               <textarea
                 value={input}
                 onChange={(event) => setInput(event.target.value)}
+                onPaste={(event) => {
+                  const files = Array.from(event.clipboardData.files).filter((file) =>
+                    file.type.startsWith("image/"),
+                  );
+                  if (files.length) {
+                    event.preventDefault();
+                    void addFiles(files);
+                  }
+                }}
                 onKeyDown={(event) => {
                   if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) {
                     event.preventDefault();
@@ -677,14 +845,43 @@ export default function BuilderClient({
                 className="w-full resize-none rounded-xl border-0 bg-transparent px-2 py-1.5 text-sm leading-6 text-slate-800 outline-none placeholder:text-slate-400 disabled:opacity-60"
               />
               <div className="flex items-center justify-between gap-2 px-1 pt-1">
-                <span className="text-[10px] text-slate-400">
-                  {t("Enter to send · Shift+Enter for a new line")}
-                </span>
+                <div className="flex min-w-0 items-center gap-2">
+                  <input
+                    ref={fileInputRef}
+                    type="file"
+                    accept="image/png,image/jpeg,image/webp,image/gif"
+                    multiple
+                    className="hidden"
+                    onChange={(event) => {
+                      const files = Array.from(event.target.files ?? []);
+                      event.target.value = "";
+                      if (files.length) void addFiles(files);
+                    }}
+                  />
+                  <button
+                    type="button"
+                    onClick={() => fileInputRef.current?.click()}
+                    disabled={running || busy || attachments.length >= MAX_IMAGE_COUNT}
+                    aria-label={t("Attach image")}
+                    title={t("Attach image")}
+                    className="inline-flex shrink-0 items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2 py-1 text-[10px] font-semibold text-slate-600 transition hover:border-indigo-200 hover:bg-indigo-50 hover:text-indigo-700 disabled:cursor-not-allowed disabled:opacity-40"
+                  >
+                    <svg viewBox="0 0 24 24" aria-hidden className="h-3.5 w-3.5" fill="none" stroke="currentColor" strokeWidth="1.8">
+                      <rect x="3" y="4" width="18" height="16" rx="2" />
+                      <circle cx="8.5" cy="9.5" r="1.5" />
+                      <path d="m21 15-5-5L5 20" />
+                    </svg>
+                    {t("Image")}
+                  </button>
+                  <span className="hidden truncate text-[10px] text-slate-400 sm:inline">
+                    {t("Enter to send · Shift+Enter for a new line")}
+                  </span>
+                </div>
                 <button
                   type="button"
-                  disabled={running || busy || !input.trim()}
+                  disabled={running || busy || (!input.trim() && attachments.length === 0)}
                   onClick={() => void sendMessage()}
-                  className="inline-flex items-center gap-1.5 rounded-lg bg-indigo-600 px-3 py-1.5 text-xs font-semibold text-white transition hover:bg-indigo-700 disabled:cursor-not-allowed disabled:opacity-40"
+                  className="inline-flex shrink-0 items-center gap-1.5 rounded-lg bg-indigo-600 px-3 py-1.5 text-xs font-semibold text-white transition hover:bg-indigo-700 disabled:cursor-not-allowed disabled:opacity-40"
                 >
                   {running ? t("Building…") : t("Send")}
                 </button>

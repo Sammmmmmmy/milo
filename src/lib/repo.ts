@@ -11,6 +11,7 @@ import type {
   Artifact,
   Capability,
   Message,
+  MessageImage,
   Project,
   ProjectState,
   ProjectSummary,
@@ -59,12 +60,30 @@ function mapProject(row: ProjectDbRow): Project {
   };
 }
 
+function parseMessageImages(value: unknown): MessageImage[] {
+  if (!Array.isArray(value)) return [];
+  const images: MessageImage[] = [];
+  for (const item of value) {
+    if (!item || typeof item !== "object") continue;
+    const candidate = item as Record<string, unknown>;
+    const dataUrl = typeof candidate.dataUrl === "string" ? candidate.dataUrl : "";
+    if (!/^data:image\/(png|jpeg|jpg|webp|gif);base64,/.test(dataUrl)) continue;
+    images.push({
+      dataUrl,
+      name: typeof candidate.name === "string" ? candidate.name.slice(0, 160) : "image",
+      mime: typeof candidate.mime === "string" ? candidate.mime : "image/png",
+    });
+  }
+  return images.slice(0, 4);
+}
+
 function mapMessage(row: Record<string, unknown>): Message {
   return {
     id: String(row.id),
     projectId: String(row.projectId),
     role: row.role === "assistant" ? "assistant" : "user",
     content: String(row.content),
+    images: parseMessageImages(row.images),
     createdAt: toIso(row.createdAt),
   };
 }
@@ -169,7 +188,7 @@ export async function getProject(id: string): Promise<Project | null> {
 
 export async function getProjectMessages(projectId: string): Promise<Message[]> {
   const rows = await dbQuery<Record<string, unknown>>(
-    `select id, project_id as "projectId", role, content, created_at as "createdAt"
+    `select id, project_id as "projectId", role, content, images, created_at as "createdAt"
      from messages where project_id = $1 order by created_at asc`,
     [projectId],
   );
@@ -247,6 +266,7 @@ export async function getProjectState(projectId: string): Promise<ProjectState |
 export async function createRunForUserMessage(
   projectId: string,
   content: string,
+  images: MessageImage[] = [],
 ): Promise<{ runId: string; messageId: string }> {
   const messageId = `msg_${randomUUID()}`;
   const runId = `run_${randomUUID()}`;
@@ -254,8 +274,8 @@ export async function createRunForUserMessage(
     const project = await client.query(`select id from projects where id = $1`, [projectId]);
     if (!project.rowCount) throw new Error("Project not found");
     await client.query(
-      `insert into messages (id, project_id, role, content) values ($1, $2, 'user', $3)`,
-      [messageId, projectId, content],
+      `insert into messages (id, project_id, role, content, images) values ($1, $2, 'user', $3, $4::jsonb)`,
+      [messageId, projectId, content, JSON.stringify(images)],
     );
     await client.query(
       `insert into agent_runs (id, project_id, status, input_message_id) values ($1, $2, 'running', $3)`,

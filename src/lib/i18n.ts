@@ -56,6 +56,13 @@ const zh: Record<string, string> = {
   "Tell the Lead what to build. It will create the app, commit a schema, and produce a version you can preview, publish, and roll back.":
     "告诉 Lead 你想做什么。它会创建应用、提交数据模型，并生成可预览、发布和回滚的版本。",
   "Ask for a change, or describe a new app…": "提出修改，或描述一个新应用…",
+  Image: "图片",
+  "Attach image": "添加图片",
+  "Remove image": "移除图片",
+  "Up to 4 images per message": "每条消息最多 4 张图片",
+  "Unsupported image type": "不支持的图片格式",
+  "Image is too large": "图片过大",
+  "Could not read image": "无法读取图片",
   "Enter to send · Shift+Enter for a new line": "Enter 发送 · Shift+Enter 换行",
   Send: "发送",
   "Building…": "生成中…",
