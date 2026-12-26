@@ -79,12 +79,6 @@ export default function HomeClient({ projects }: { projects: ProjectSummary[] })
             </span>
           </h1>
 
-          <p className="mt-6 max-w-3xl text-balance text-base leading-8 text-slate-600 sm:text-[17px]">
-            {t(
-              "Molecule creates the app, gives it a real Postgres schema and lets you iterate with version history, rollback and a public link.",
-            )}
-          </p>
-
           <form onSubmit={createApp} className="relative mt-10 w-full max-w-2xl text-left">
             <div className="home-composer rounded-[20px] border border-slate-200 bg-white p-3 shadow-[0_20px_60px_-30px_rgba(15,23,42,0.22)]">
               <textarea
