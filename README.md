@@ -18,6 +18,17 @@
 
 ---
 
+## 提交文档
+
+- [笔试简要说明文档（Markdown）](docs/SUBMISSION.md)
+- [笔试简要说明文档（DOCX）](docs/Milo-Atoms-Demo-Submission-Sam.docx)
+- [笔试简要说明文档（PDF）](docs/Milo-Atoms-Demo-Submission-Sam.pdf)
+- 在线 Demo：https://milo-production-953e7645.up.railway.app/
+- 健康检查：https://milo-production-953e7645.up.railway.app/api/health
+- GitHub：https://github.com/Sammmmmmmy/milo
+
+---
+
 ## 功能
 
 - **对话生成应用**：用户描述需求 → Milo 决定任务 → 运行时创建 worker。

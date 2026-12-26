@@ -1,8 +1,7 @@
 # Milo — Atoms Demo 笔试提交文档 — Sam
 
 > 在线 Demo：https://milo-production-953e7645.up.railway.app/  
-> GitHub：https://github.com/Sammmmmmmy/milo  
-> 公开示例应用：https://milo-production-953e7645.up.railway.app/p/&lt;projectId&gt;（线上发布后补充）
+> GitHub：https://github.com/Sammmmmmmy/milo
 
 日期：2026-12-27
 
@@ -21,7 +20,7 @@ Milo 是一个用自然语言生成可运行 Web 应用的多 Agent 产品。
 → 预览 / 版本历史 / 回滚 / 发布 → /p/<projectId> 公开访问
 ```
 
-Demo 使用的是生成出来的「Team Polls」应用：创建投票、添加 2–4 个选项、每浏览器一票、实时查看结果，数据保存在 Postgres，刷新后保留。
+在线 Demo 首页即可描述需求、创建应用；生成的应用支持创建投票等真实交互、Postgres 持久化、版本迭代和发布。以本地演示项目为例：生成出来的投票应用可以创建投票（2–4 个选项）、每浏览器一票、实时查看结果，数据保存在 Postgres，刷新后保留。
 
 ---
 
@@ -143,12 +142,12 @@ Postgres
 - ✅ **确定性校验与沙箱**：`write_app` 校验、iframe 沙箱、postMessage SDK 桥、参数化 Data API。
 - ✅ **无登录**：首页、构建台、公开页均无需注册。
 - ✅ **工程交付**：`pnpm build`、`tsc --noEmit` 通过；README / 技术方案 / Agent 架构文档；GitHub 公开仓库；Railway 部署。
-- ✅ **线上地址**：https://milo-production-953e7645.up.railway.app/ （Node 22.24.0，EU West；数据库环境变量确认后可用）
+- ✅ **线上地址与数据库**：https://milo-production-953e7645.up.railway.app/ （Node 22.24.0，EU West）；`/api/health` 返回 200，`/api/projects` 返回 200，线上真实生成 run 成功。
+- ✅ **线上生成验证**：已在线上完成一次真实生成（worker 产物 + schema + 版本），确认 Railway + Neon 链路可用。
 
 ### 3.2 未做 / 已知限制
 
-- ❌ **公有云数据库验证仍待完成**：线上站点的 `/api/projects` 当前返回 500，需要确认 Railway 的 `DATABASE_URL` 已正确配置并重新部署；修复前无法在线创建应用、无法发布公开示例应用。
-- ❌ **公开示例应用链接**：本文件顶部的 `/p/<projectId>` 还是占位；需在线上创建并发布一个应用后填写。
+- ⚠️ **不绑定固定公开示例应用**：线上生成的页面默认只在构建台预览；需要公开示例时，可在构建台发布后得到 `/p/<projectId>`，但本提交不依赖某个固定示例链接。
 - ❌ **没有自动化测试套件**：目前是 `pnpm build`、`tsc`、脚本 + 手动 Puppeteer 验证；`pnpm lint` 仍有 3 个既有错误（AppFrame / WorkflowCanvas / runtime），不阻塞构建，但不够干净。
 - ❌ **无重试 / 取消按钮**：run 失败后需要重新发送；没有取消运行；错误信息没有分类和用户友好翻译。
 - ❌ **无多用户 / 权限 / 限流 / 成本上限**：任何人拿到构建台地址都能触发模型调用和修改项目；公开部署前建议加访问限制和配额。
@@ -156,7 +155,7 @@ Postgres
 - ❌ **生成应用限制**：单文件 HTML、无外部网络/资源、schema 只增、最多 4 表/8 列、无 FK、无 AI QA；复杂应用需要多轮对话。
 - ❌ **对话区只有最新一轮执行过程**：历史 run 的任务/工具/最终回复在工作流 Tab 回放；消息历史保留，但不重建每轮旧执行过程。
 - ❌ **Workflow 只读回放**：不能重跑、取消、编辑或跨项目聚合；每 2s 轮询，最多最近 20 次 run。
-- ❌ **线上演示数据尚未迁移**：本地 Team Polls v8/v6 不会自动同步到 Neon；需要在线上创建或迁移演示项目。
+- ⚠️ **本地演示数据未迁移线上**：本地 Team Polls v8/v6 不会自动同步到 Neon；线上项目需要在线上重新生成或迁移。
 - ❌ **品牌迁移边界**：产品名改为 Milo；历史生成应用 v1–v8 的页脚仍是旧的 Molecule，SDK 标识符保留 `window.Molecule.*`。
 
 ---
@@ -169,7 +168,7 @@ Postgres
 - 新对话区：真实 v8 run 与一次临时新应用 live run 验证通过（运行中橙色状态点、成功后自动折叠、版本卡、预览、工作流 Milo 节点、中英文）；临时项目已清理。
 - 执行过程滚动：Team Polls 内容 873px / 视口 420px，滚动到底渐变消失；电影项目 736px / 420px；版本 v3 完整摘要正常展示。
 - 工作流画布：3 节点、2 条边（Milo → Pink → English），自动跟随、run 切换、节点详情正常。
-- 线上：首页 `200`、标题 `Milo — Atoms Demo`；`/api/projects` 当前 `500`（待确认 Railway 数据库环境变量）。
+- 线上：首页 `200`、标题 `Milo — Atoms Demo`；`/api/health` `200`（数据库连接正常）、`/api/projects` `200`；线上真实生成 run 成功；Railway 使用 Node 22.24.0。
 
 ---
 
@@ -177,10 +176,10 @@ Postgres
 
 ### P0：先完成交付（不新增功能）
 
-1. 在 Railway 确认 `DATABASE_URL`（Neon pooled）、`DEEPSEEK_API_KEY`、`VISION_MODEL`，重新部署，让 `/api/projects` 恢复 200。
-2. 在线上创建一个演示应用、发布它，把 `/p/<projectId>` 填进本文档顶部；验证无痕浏览器可访问。
-3. 填入姓名、检查 GitHub 链接公开、把本文件复制/附到笔试结果回收处。
-4. 清理演示数据，确定发布 v6 还是 v8。
+1. 确认姓名；检查 GitHub 仓库为 public；把本文件复制/附到笔试结果回收处。
+2. 如需公开示例应用，在线上创建并发布后补充 `/p/<projectId>`；否则首页本身即可作为可测试入口。
+3. 提交前确认线上首页与 `/api/health` 可访问。
+
 
 ### P1：可靠性与体验
 
@@ -202,7 +201,7 @@ Postgres
 
 ### 优先级判断
 
-当前 Demo 的核心体验和延展已经足够，**不建议继续加功能**；决定这份笔试结果的是交付完整度：线上数据库 → 公开示例应用 → 提交文档。P1 里最值得做的是重试/取消和错误分类；P2 的并行 worker、多用户、独立部署都应等真实需求和资源明确后再做。
+当前 Demo 的核心体验和延展已经足够，**不建议继续加功能**；线上数据库与线上生成已经验证，剩下的是交付完整度：姓名确认 → GitHub public → 提交文档。P1 里最值得做的是重试/取消和错误分类；P2 的并行 worker、多用户、独立部署都应等真实需求和资源明确后再做。
 
 ---
 
@@ -210,7 +209,7 @@ Postgres
 
 - **在线 Demo**：https://milo-production-953e7645.up.railway.app/
 - **GitHub 源码（public）**：https://github.com/Sammmmmmmy/milo
-- **公开示例应用**：https://milo-production-953e7645.up.railway.app/p/&lt;projectId&gt;（发布后填写）
+- **线上健康检查**：https://milo-production-953e7645.up.railway.app/api/health
 - **简要说明文档**：本文件（`docs/SUBMISSION.md` / `docs/Milo-Atoms-Demo-Submission-Sam.docx`）
 
-> 提交前检查：`/api/projects` 返回 200；线上已创建并发布演示应用；公开示例应用链接已替换；姓名已确认；GitHub 仓库 public。
+> 提交前检查：姓名已确认；GitHub 仓库为 public；`/api/health` 返回 `ok: true`。
