@@ -114,14 +114,9 @@ const zh: Record<string, string> = {
   Copied: "已复制",
   Download: "下载",
   "Download app": "下载应用",
-  "No assets yet. Inline SVG and data-URI images will appear here.":
-    "暂无素材。应用中的内联 SVG / data-URI 图片会显示在这里。",
   "Assets": "素材",
-  "Binary asset (inline data URI)": "二进制素材（内联 data URI）",
   "Virtual view: styles.css and app.js are extracted from index.html; the single HTML file is the only build artifact.":
     "虚拟视图：styles.css 与 app.js 从 index.html 中提取；唯一构建产物是单文件 HTML。",
-  "This file is generated for the code viewer.": "此文件由代码视图生成。",
-  "No preview.": "暂无预览。",
   "No file selected.": "未选择文件。",
   "Molecule · dynamic Lead + worker agents · Vercel AI SDK · DeepSeek · Postgres":
     "Molecule · 动态 Lead + worker agents · Vercel AI SDK · DeepSeek · Postgres",

@@ -303,7 +303,7 @@ DeepSeek API（deepseek-v4-pro / deepseek-flash）
 - 尚未完成：Railway + Postgres 公网部署（需用户 GitHub/Railway 授权）；README 中的 live URL；提交文档（待用户姓名）。
 - 与本文的偏差：投票计数通过 SDK `increment` 原子更新；每浏览器身份通过 `visitorId`；Lead 最多 3 workers、6 steps，worker 10 steps；本地方案用 Docker Postgres。
 - 后续增强（2026-12-27）：平台 UI 支持中英文切换（cookie + Accept-Language）；chat 请求带 `language`，Lead/worker 按当前语言回复并生成对应语言的应用文案；旧版本应用内容不自动翻译。
-- 后续增强（2026-12-27）：Atoms 风格 Code 视图（文件树 / 标签 / 行号 / highlight.js 语法高亮 / 复制下载 / 虚拟文件拆分 / 内联 SVG 与 data-URI 素材提取）；Team Polls 已生成 v3 中文版与 5 个内联 SVG 素材。
+- 后续增强（2026-12-27）：Atoms 风格 Code 视图（`app/` 虚拟文件树 / 标签 / 行号 / highlight.js 语法高亮 / 复制下载）；不展示 `assets/` 文件夹——源码是单文件 HTML，内联 SVG/图片保留在 `index.html` 中；Team Polls 已生成 v3 中文版。
 
 ## 17. 参考
 

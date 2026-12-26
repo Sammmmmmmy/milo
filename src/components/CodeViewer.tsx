@@ -16,25 +16,12 @@ hljs.registerLanguage("javascript", javascript);
 hljs.registerLanguage("json", json);
 hljs.registerLanguage("markdown", markdown);
 
-type FileKind = "code" | "svg" | "image";
-type FileGroup = "app" | "assets";
-
 type VirtualFile = {
   path: string;
   name: string;
-  group: FileGroup;
   language: string;
   content: string;
-  kind: FileKind;
-  preview?: string;
 };
-
-function svgNeedsDarkBackdrop(content: string): boolean {
-  return (
-    /(?:fill|stroke)\s*=\s*["'](?:#fff(?:fff)?|white|rgba?\(\s*255\s*,\s*255\s*,\s*255)/i.test(content) ||
-    /(?:fill|stroke)\s*:\s*(?:#fff(?:fff)?|white)/i.test(content)
-  );
-}
 
 function escapeHtml(value: string): string {
   return value
@@ -58,43 +45,6 @@ function extractInlineScripts(html: string): string {
     .map((match) => match[2].trim())
     .filter(Boolean)
     .join("\n\n");
-}
-
-function extractAssets(html: string): VirtualFile[] {
-  const assets: VirtualFile[] = [];
-  let svgIndex = 0;
-  for (const match of html.matchAll(/<svg\b[\s\S]*?<\/svg>/gi)) {
-    svgIndex += 1;
-    const content = match[0];
-    assets.push({
-      path: `assets/illustration-${svgIndex}.svg`,
-      name: `illustration-${svgIndex}.svg`,
-      group: "assets",
-      language: "xml",
-      content,
-      kind: "svg",
-      preview: `data:image/svg+xml;charset=utf-8,${encodeURIComponent(content)}`,
-    });
-  }
-
-  let imageIndex = 0;
-  for (const match of html.matchAll(/data:image\/(png|jpe?g|webp|gif|svg\+xml);base64,[a-z0-9+/=]+/gi)) {
-    imageIndex += 1;
-    const dataUri = match[0];
-    const format = match[1].toLowerCase() === "jpeg" ? "jpg" : match[1].toLowerCase();
-    const extension = format === "svg+xml" ? "svg" : format;
-    assets.push({
-      path: `assets/image-${imageIndex}.${extension}`,
-      name: `image-${imageIndex}.${extension}`,
-      group: "assets",
-      language: "text",
-      content: dataUri,
-      kind: "image",
-      preview: dataUri,
-    });
-  }
-
-  return assets;
 }
 
 function buildReadme(input: {
@@ -139,9 +89,8 @@ ${tables}
 - \`app/styles.css\` — 从 index.html 提取的样式（虚拟视图）
 - \`app/app.js\` — 从 index.html 提取的脚本（虚拟视图）
 - \`app/schema.json\` — 当前数据模型快照
-- \`assets/\` — 从 index.html 提取的内联 SVG / data-URI 图片（虚拟视图）
 
-> 这是为代码视图生成的虚拟项目结构；生成应用本身是单文件 HTML。
+> 这是为代码视图生成的虚拟项目结构；生成应用本身是单文件 HTML，CSS、JS 与 SVG 均内联在 index.html 中。
 `;
   }
 
@@ -163,15 +112,12 @@ ${tables}
 - \`app/styles.css\` — styles extracted from index.html (virtual view)
 - \`app/app.js\` — scripts extracted from index.html (virtual view)
 - \`app/schema.json\` — data model snapshot
-- \`assets/\` — inline SVG / data-URI images extracted from index.html (virtual view)
 
-> This is a virtual project view for the code viewer; the generated app itself is a single HTML file.
+> This is a virtual project view for the code viewer; the generated app itself is a single HTML file. CSS, JS and inline SVG stay inside index.html.
 `;
 }
 
 function fileBadge(file: VirtualFile): { label: string; className: string } {
-  if (file.kind === "svg") return { label: "◇", className: "bg-rose-100 text-rose-700" };
-  if (file.kind === "image") return { label: "▣", className: "bg-emerald-100 text-emerald-700" };
   if (file.name.endsWith(".html")) return { label: "<>", className: "bg-orange-100 text-orange-700" };
   if (file.name.endsWith(".css")) return { label: "#", className: "bg-sky-100 text-sky-700" };
   if (file.name.endsWith(".js")) return { label: "JS", className: "bg-amber-100 text-amber-700" };
@@ -208,10 +154,7 @@ export default function CodeViewer({
   const { language, t } = useLanguage();
   const [openPaths, setOpenPaths] = useState<string[]>(["app/index.html"]);
   const [activePath, setActivePath] = useState("app/index.html");
-  const [collapsed, setCollapsed] = useState<Record<FileGroup, boolean>>({
-    app: false,
-    assets: false,
-  });
+  const [appCollapsed, setAppCollapsed] = useState(false);
   const [copied, setCopied] = useState(false);
 
   const files = useMemo<VirtualFile[]>(() => {
@@ -219,10 +162,8 @@ export default function CodeViewer({
       {
         path: "app/index.html",
         name: "index.html",
-        group: "app",
         language: "xml",
         content: html,
-        kind: "code",
       },
     ];
     const styles = extractStyle(html);
@@ -230,10 +171,8 @@ export default function CodeViewer({
       result.push({
         path: "app/styles.css",
         name: "styles.css",
-        group: "app",
         language: "css",
         content: styles,
-        kind: "code",
       });
     }
     const scripts = extractInlineScripts(html);
@@ -241,24 +180,19 @@ export default function CodeViewer({
       result.push({
         path: "app/app.js",
         name: "app.js",
-        group: "app",
         language: "javascript",
         content: scripts,
-        kind: "code",
       });
     }
     result.push({
       path: "app/schema.json",
       name: "schema.json",
-      group: "app",
       language: "json",
       content: JSON.stringify(schema, null, 2),
-      kind: "code",
     });
     result.push({
       path: "app/README.md",
       name: "README.md",
-      group: "app",
       language: "markdown",
       content: buildReadme({
         projectName,
@@ -267,9 +201,7 @@ export default function CodeViewer({
         schema,
         language,
       }),
-      kind: "code",
     });
-    result.push(...extractAssets(html));
     return result;
   }, [html, schema, projectName, versionNumber, summary, language]);
 
@@ -279,8 +211,9 @@ export default function CodeViewer({
     .filter((file): file is VirtualFile => Boolean(file));
 
   const highlighted = useMemo(() => {
-    if (!activeFile || activeFile.kind === "image") return "";
-    if (!hljs.getLanguage(activeFile.language)) return escapeHtml(activeFile.content);
+    if (!activeFile || !hljs.getLanguage(activeFile.language)) {
+      return activeFile ? escapeHtml(activeFile.content) : "";
+    }
     return hljs.highlight(activeFile.content, {
       language: activeFile.language,
       ignoreIllegals: true,
@@ -288,7 +221,7 @@ export default function CodeViewer({
   }, [activeFile]);
 
   const lineNumbers = useMemo(() => {
-    if (!activeFile || activeFile.kind === "image") return "";
+    if (!activeFile) return "";
     const count = activeFile.content.split("\n").length;
     return Array.from({ length: count }, (_, index) => index + 1).join("\n");
   }, [activeFile]);
@@ -322,13 +255,6 @@ export default function CodeViewer({
   }
 
   function downloadFile(file: VirtualFile): void {
-    if (file.kind === "image" && file.preview) {
-      const anchor = document.createElement("a");
-      anchor.href = file.preview;
-      anchor.download = file.name;
-      anchor.click();
-      return;
-    }
     const blob = new Blob([file.content], { type: "text/plain;charset=utf-8" });
     const url = URL.createObjectURL(blob);
     const anchor = document.createElement("a");
@@ -340,57 +266,8 @@ export default function CodeViewer({
     URL.revokeObjectURL(url);
   }
 
-  const appFiles = files.filter((file) => file.group === "app");
-  const assetFiles = files.filter((file) => file.group === "assets");
+  const appFiles = files.filter((file) => file.path.startsWith("app/"));
   const indexFile = files.find((file) => file.path === "app/index.html");
-
-  function renderFolder(
-    group: FileGroup,
-    children: VirtualFile[],
-    emptyLabel?: string,
-  ) {
-    const isCollapsed = collapsed[group];
-    return (
-      <div key={group}>
-        <button
-          type="button"
-          onClick={() => setCollapsed((previous) => ({ ...previous, [group]: !previous[group] }))}
-          aria-expanded={!isCollapsed}
-          className="flex w-full items-center gap-1.5 rounded-md px-1.5 py-1 text-left text-[11px] font-semibold text-slate-600 hover:bg-slate-100"
-        >
-          <span className="w-3 text-[9px] text-slate-400">{isCollapsed ? "▸" : "▾"}</span>
-          <span className="grid h-4 w-4 place-items-center rounded bg-slate-200/70 text-[9px] text-slate-500">
-            ▱
-          </span>
-          <span>{group}/</span>
-          <span className="ml-auto text-[10px] font-normal text-slate-400">{children.length}</span>
-        </button>
-        {!isCollapsed ? (
-          <div className="ml-3 flex flex-col gap-0.5 border-l border-slate-100 pl-2">
-            {children.length ? (
-              children.map((file) => (
-                <button
-                  key={file.path}
-                  type="button"
-                  onClick={() => openFile(file.path)}
-                  className={`flex w-full items-center gap-2 rounded-md px-1.5 py-1 text-left text-[11px] transition ${
-                    activeFile?.path === file.path
-                      ? "bg-indigo-50 font-semibold text-indigo-700"
-                      : "text-slate-600 hover:bg-slate-100"
-                  }`}
-                >
-                  <FileBadge file={file} />
-                  <span className="truncate">{file.name}</span>
-                </button>
-              ))
-            ) : emptyLabel ? (
-              <p className="px-1.5 py-1 text-[10px] leading-4 text-slate-400">{emptyLabel}</p>
-            ) : null}
-          </div>
-        ) : null}
-      </div>
-    );
-  }
 
   return (
     <div className="flex min-h-0 flex-1 flex-col bg-white">
@@ -433,12 +310,40 @@ export default function CodeViewer({
 
       <div className="flex min-h-0 flex-1">
         <aside className="scrollbar-thin flex w-40 shrink-0 flex-col overflow-y-auto border-r border-slate-200 bg-[#fbfcfe] p-2 sm:w-48">
-          {renderFolder("app", appFiles)}
-          {renderFolder(
-            "assets",
-            assetFiles,
-            t("No assets yet. Inline SVG and data-URI images will appear here."),
-          )}
+          <button
+            type="button"
+            onClick={() => setAppCollapsed((previous) => !previous)}
+            aria-expanded={!appCollapsed}
+            className="flex w-full items-center gap-1.5 rounded-md px-1.5 py-1 text-left text-[11px] font-semibold text-slate-600 hover:bg-slate-100"
+          >
+            <span className="w-3 text-[9px] text-slate-400">{appCollapsed ? "▸" : "▾"}</span>
+            <span className="grid h-4 w-4 place-items-center rounded bg-slate-200/70 text-[9px] text-slate-500">
+              ▱
+            </span>
+            <span>app/</span>
+            <span className="ml-auto text-[10px] font-normal text-slate-400">
+              {appFiles.length}
+            </span>
+          </button>
+          {!appCollapsed ? (
+            <div className="ml-3 flex flex-col gap-0.5 border-l border-slate-100 pl-2">
+              {appFiles.map((file) => (
+                <button
+                  key={file.path}
+                  type="button"
+                  onClick={() => openFile(file.path)}
+                  className={`flex w-full items-center gap-2 rounded-md px-1.5 py-1 text-left text-[11px] transition ${
+                    activeFile?.path === file.path
+                      ? "bg-indigo-50 font-semibold text-indigo-700"
+                      : "text-slate-600 hover:bg-slate-100"
+                  }`}
+                >
+                  <FileBadge file={file} />
+                  <span className="truncate">{file.name}</span>
+                </button>
+              ))}
+            </div>
+          ) : null}
         </aside>
 
         <div className="flex min-h-0 min-w-0 flex-1 flex-col">
@@ -478,65 +383,19 @@ export default function CodeViewer({
           </div>
 
           {activeFile ? (
-            <div className="flex min-h-0 flex-1 flex-col">
-              {activeFile.kind === "svg" ? (
-                <div className="flex flex-wrap items-center gap-3 border-b border-slate-100 bg-slate-50/70 px-4 py-3">
-                  <div
-                    className={`flex h-16 w-24 items-center justify-center rounded-lg border p-2 ${
-                      svgNeedsDarkBackdrop(activeFile.content)
-                        ? "border-slate-700 bg-slate-800"
-                        : "border-slate-200 bg-slate-100"
-                    }`}
-                  >
-                    {/* eslint-disable-next-line @next/next/no-img-element */}
-                    <img
-                      src={activeFile.preview}
-                      alt=""
-                      className="max-h-full max-w-full"
-                    />
-                  </div>
-                  <div className="min-w-0">
-                    <div className="text-[11px] font-semibold text-slate-700">
-                      {t("Assets")} · {activeFile.name}
-                    </div>
-                    <div className="mt-0.5 text-[10px] text-slate-400">
-                      {activeFile.path}
-                    </div>
-                  </div>
+            <div className="scrollbar-thin min-h-0 flex-1 overflow-auto bg-white">
+              <div className="flex min-w-max font-mono text-[12px] leading-6">
+                <div className="sticky left-0 z-10 select-none border-r border-slate-100 bg-slate-50/80 px-3 py-3 text-right text-slate-400">
+                  <pre className="whitespace-pre">{lineNumbers}</pre>
                 </div>
-              ) : null}
-
-              {activeFile.kind === "image" ? (
-                <div className="flex min-h-0 flex-1 items-center justify-center bg-slate-50/60 p-6">
-                  <div className="flex max-w-md flex-col items-center gap-3 rounded-xl border border-slate-200 bg-white p-5">
-                    {/* eslint-disable-next-line @next/next/no-img-element */}
-                    <img
-                      src={activeFile.preview}
-                      alt=""
-                      className="max-h-64 max-w-full"
-                    />
-                    <div className="text-xs font-semibold text-slate-700">
-                      {t("Binary asset (inline data URI)")}
-                    </div>
-                    <div className="text-[10px] text-slate-400">{activeFile.path}</div>
-                  </div>
-                </div>
-              ) : (
-                <div className="scrollbar-thin min-h-0 flex-1 overflow-auto bg-white">
-                  <div className="flex min-w-max font-mono text-[12px] leading-6">
-                    <div className="sticky left-0 z-10 select-none border-r border-slate-100 bg-slate-50/80 px-3 py-3 text-right text-slate-400">
-                      <pre className="whitespace-pre">{lineNumbers}</pre>
-                    </div>
-                    <pre className="flex-1 px-4 py-3">
-                      <code
-                        className="hljs"
-                        // highlight.js escapes the source before injecting token spans.
-                        dangerouslySetInnerHTML={{ __html: highlighted }}
-                      />
-                    </pre>
-                  </div>
-                </div>
-              )}
+                <pre className="flex-1 px-4 py-3">
+                  <code
+                    className="hljs"
+                    // highlight.js escapes the source before injecting token spans.
+                    dangerouslySetInnerHTML={{ __html: highlighted }}
+                  />
+                </pre>
+              </div>
             </div>
           ) : (
             <div className="flex flex-1 items-center justify-center text-sm text-slate-400">

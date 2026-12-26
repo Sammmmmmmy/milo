@@ -8,7 +8,7 @@
 
 ![Published Team Polls app](spikes/screenshots/final-public.png)
 
-![Atoms-style code viewer](spikes/screenshots/final-code-assets-zh.png)
+![Atoms-style code viewer](spikes/screenshots/final-code-zh.png)
 
 ---
 
@@ -26,7 +26,7 @@
 - **确定性校验**：`write_app` 用 `parse5` + `acorn` 检查 HTML 结构、JS 语法、禁用 API、外链资源和 SDK 使用；不包含 AI QA。
 - **每浏览器匿名 ID**：宿主给每个浏览器一个随机 `visitorId`（存在宿主页面的 localStorage），可用于“每浏览器一票”等场景；它不是登录或鉴权。
 - **中英文切换**：首页/构建台右上角可切换 `中文` / `EN`；通过 cookie 记忆，优先跟随浏览器 `Accept-Language`，服务端初始渲染不闪烁。界面、Working Process、版本区、Data 区均已翻译；新生成的应用文案与 Lead 回复跟随当前语言（旧应用内容不会自动翻译）。
-- **Atoms 风格 Code 视图**：文件树 + 文件标签 + 行号 + 语法高亮（highlight.js）+ 复制/下载/下载单文件应用。当前生成物是单文件 HTML，因此 `app/styles.css`、`app/app.js`、`app/schema.json`、`app/README.md` 是**虚拟拆分视图**；`assets/` 自动展示应用里的内联 SVG 和 data-URI 图片素材。界面会明确标注“单文件应用 · 虚拟视图”。
+- **Atoms 风格 Code 视图**：`app/` 文件夹 + 文件标签 + 行号 + 语法高亮（highlight.js）+ 复制/下载/下载单文件应用。当前生成物是单文件 HTML，因此 `app/styles.css`、`app/app.js`、`app/schema.json`、`app/README.md` 是**虚拟拆分视图**；`app/index.html` 是唯一构建产物。内联 SVG 仍保留在 `index.html` 中，Code 视图不单独展示 `assets/` 文件夹（源码里没有独立素材目录）。界面会明确标注“单文件应用 · 虚拟视图”。
 
 ---
 
@@ -214,7 +214,7 @@ docs/                            技术方案与 Agent 架构
 - **无登录/无所有权**：任何知道 `/projects/<id>` 的人都可以编辑/发布；这是“无登录 + 单用户 Demo”的取舍。
 - **生成应用功能**：不支持任意 npm、后端服务、WebSocket、外部网络；仅单文件 HTML + 平台 SDK。
 - **Code 视图是虚拟拆分**：`styles.css` / `app.js` 从 `index.html` 中提取，并非磁盘上的多文件项目；`app/index.html` 是唯一构建产物。真正的多文件项目 + 图片上传/素材库需要把生成物升级为 file bundle，属于下一阶段。
-- **素材仅内联**：`assets/` 展示内联 SVG / data-URI 图片；不能引用外部图片/CDN。现有投票应用已生成 5 个内联 SVG 装饰素材。
+- **内联素材不单独展示**：应用中的 SVG / 图片以内联形式存在 `index.html` 中，Code 视图不创建 `assets/` 文件夹；不能引用外部图片/CDN。现有投票应用 v3 的中文界面内含 5 个内联 SVG 装饰，但它们不是独立文件。
 - **语言**：平台 UI 支持中文/English；应用内容语言在生成/编辑时由当前 UI 语言决定，已有版本不会自动重写。
 
 ---
