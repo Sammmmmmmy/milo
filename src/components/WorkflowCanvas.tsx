@@ -17,7 +17,6 @@ import {
   type NodeTypes,
 } from "@xyflow/react";
 import "@xyflow/react/dist/style.css";
-import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import MarkdownLite from "./MarkdownLite";
 import { useLanguage } from "./LanguageProvider";
@@ -640,13 +639,6 @@ export default function WorkflowCanvas({ projectId }: { projectId: string }) {
         <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[10px] font-medium text-slate-500">
           {workerLabel(tasks.length)}
         </span>
-        <span
-          title={t("Single writer")}
-          className="inline-flex items-center gap-1 rounded-full border border-slate-200 bg-white px-2 py-0.5 text-[10px] font-medium text-slate-500"
-        >
-          <span className="h-1.5 w-1.5 rounded-full bg-slate-400" />
-          {t("Serial execution")}
-        </span>
         <span className="ml-auto flex items-center gap-1.5">
           <button
             type="button"
@@ -668,26 +660,6 @@ export default function WorkflowCanvas({ projectId }: { projectId: string }) {
             </svg>
             {refreshing ? t("Refreshing…") : t("Refresh")}
           </button>
-          <Link
-            href={`/projects/${projectId}/workflow`}
-            title={t("Full page")}
-            className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-[11px] font-semibold text-slate-600 shadow-sm transition hover:border-indigo-200 hover:bg-indigo-50 hover:text-indigo-700"
-          >
-            <svg
-              viewBox="0 0 24 24"
-              aria-hidden
-              className="h-3.5 w-3.5"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="1.8"
-            >
-              <path d="M8 3H3v5" />
-              <path d="M16 3h5v5" />
-              <path d="M8 21H3v-5" />
-              <path d="M16 21h5v-5" />
-            </svg>
-            {t("Full page")}
-          </Link>
         </span>
       </div>
 

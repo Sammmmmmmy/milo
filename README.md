@@ -14,8 +14,6 @@
 
 ![Dynamic workflow canvas tab with two workers](spikes/screenshots/final-workflow-canvas-multi-zh.png)
 
-![Dynamic workflow full page](spikes/screenshots/final-workflow-zh.png)
-
 ![Atoms-style code viewer](spikes/screenshots/final-code-zh.png)
 
 ---
@@ -33,12 +31,12 @@
 - **运行时隔离**：生成应用运行在 `sandbox="allow-scripts"` iframe 中，没有 same-origin、cookies、localStorage、任意网络请求；数据只能通过注入 SDK 的 postMessage 桥访问。
 - **确定性校验**：`write_app` 用 `parse5` + `acorn` 检查 HTML 结构、JS 语法、禁用 API、外链资源和 SDK 使用；不包含 AI QA。
 - **每浏览器匿名 ID**：宿主给每个浏览器一个随机 `visitorId`（存在宿主页面的 localStorage），可用于“每浏览器一票”等场景；它不是登录或鉴权。
-- **多 worker 聊天展示**：聊天消息区保持“用户 ↔ Lead”，worker 不刷屏；Working Process 拆成 **Lead 编排**（spawn/工具调用）和 **Worker 任务 lane**（每个 worker 独立卡片：角色、状态、capabilities、工具调用、版本/artifact、可折叠总结）。2 个及以上 worker 时总结默认折叠，只有 1 个 worker 时自动展开；最多 3 个 worker。工作流画布与全屏页按 **Lead → worker 1 → worker 2** 的串行链展示（边标「创建」/「串行」），并标注「串行」；不做并行调度。
-- **细节打磨**：roster 去掉「智能体」标签，改为单行平铺 + 横向滑动；原生 `<select>` 换成自定义 run 菜单；「公开链接 / 发布 / 刷新 / 全屏」统一为图标按钮；移除“拖拽平移… / 点击节点查看详情 / 运行时动态生成 / 固定编排者 / Lead / Worker 说明”等冗余文案；Worker 总结使用自定义折叠箭头。
+- **多 worker 聊天展示**：聊天消息区保持“用户 ↔ Lead”，worker 不刷屏；Working Process 拆成 **Lead 编排**（spawn/工具调用）和 **Worker 任务 lane**（每个 worker 独立卡片：角色、状态、capabilities、工具调用、版本/artifact、可折叠总结）。2 个及以上 worker 时总结默认折叠，只有 1 个 worker 时自动展开；最多 3 个 worker。工作流画布按 **Lead → worker 1 → worker 2** 的串行链展示（边标「创建」/「串行」）；不做并行调度。
+- **细节打磨**：roster 去掉「智能体」标签，改为单行平铺 + 横向滑动；原生 `<select>` 换成自定义 run 菜单；「公开链接 / 发布 / 刷新」统一为图标按钮；移除“拖拽平移… / 点击节点查看详情 / 运行时动态生成 / 固定编排者 / Lead / Worker 说明”等冗余文案；Worker 总结使用自定义折叠箭头。
 - **统一视觉配色**：平台主色统一为 indigo（用户气泡、Lead、主按钮、版本卡、选中态）；卡片采用白色/浅灰底；emerald 仅用于成功状态的小圆点/小徽标（Worker ✓、已发布），amber 仅用于未发布/非当前，red 仅用于错误。生成应用 v5 的主按钮与强调色也改为 indigo 系列，与平台主色一致。
 - **对话图片上传（多模态）**：构建台输入框左下角「图片」按钮，支持选择、粘贴、拖拽 PNG/JPG/WebP/GIF，最多 4 张；大图会先在浏览器压缩到最长边 1600px 的 JPEG。图片随消息存进 `messages.images`、显示在对话里；含图对话自动切换到 `deepseek-v4-flash-vision-exp`，Lead 和 worker 都能看图；后续纯文字追问仍可引用最近的图片。图片是对话输入，不会成为应用的独立素材，也不是 AI 生图/素材库功能。
 - **中英文切换**：首页/构建台右上角可切换 `中文` / `EN`；通过 cookie 记忆，优先跟随浏览器 `Accept-Language`，服务端初始渲染不闪烁。界面、Working Process、版本区、Data 区均已翻译；新生成的应用文案与 Lead 回复跟随当前语言（旧应用内容不会自动翻译）。
-- **动态工作流（构建台「工作流」Tab + 无限画布）**：构建台右侧标签栏新增「工作流」，点开是 React Flow 无限画布：**Lead 节点 + 运行时生成的 worker 任务节点**，支持拖拽/平移/缩放/小地图/缩放控制；点击节点打开详情面板（objective、tools、summary、artifact、最终回复）。工具栏可切换 run、自动跟随最新运行、2s 轮询实时刷新；「全屏页面」进入 `/projects/<id>/workflow` 的完整时间线详情页。数据来自 `agent_runs` / `agent_tasks` / `agent_events` / `artifacts`，不改变 Agent 运行时。
+- **动态工作流（构建台「工作流」Tab + 无限画布）**：构建台右侧标签栏新增「工作流」，点开是 React Flow 无限画布：**Lead 节点 + 运行时生成的 worker 任务节点**，支持拖拽/平移/缩放/小地图/缩放控制；点击节点打开详情面板（objective、tools、summary、artifact、最终回复）。工具栏可切换 run、自动跟随最新运行、2s 轮询实时刷新。数据来自 `agent_runs` / `agent_tasks` / `agent_events` / `artifacts`，不改变 Agent 运行时。
 - **Atoms 风格 Code 视图**：`app/` 文件夹 + 文件标签 + 行号 + 语法高亮（highlight.js）+ 复制/下载/下载单文件应用。当前生成物是单文件 HTML，因此 `app/styles.css`、`app/app.js`、`app/schema.json`、`app/README.md` 是**虚拟拆分视图**；`app/index.html` 是唯一构建产物。内联 SVG 仍保留在 `index.html` 中，Code 视图不单独展示 `assets/` 文件夹（源码里没有独立素材目录）。界面会明确标注“单文件应用 · 虚拟视图”。
 
 ---
@@ -151,9 +149,9 @@ pnpm build && pnpm start
 - 配色统一（2026-12-27）：Worker 完成卡从整块绿底改为白卡 + 绿色 ✓ 小图标；roster worker 标签改白底 + 状态点；用户气泡/Lead/版本卡/选中态统一 indigo；Team Polls v5 主按钮与强调色从 emerald 改为 indigo；公开页、5 个内联 SVG、数据模型与一票逻辑保持不变。
 - 多 worker 展示（2026-12-27）：真实 2-worker run（「页脚改造规划师」先产出 artifact →「页脚实现工程师」改代码）→ v6 页脚新增「由 Molecule 生成」；Working Process 显示 2 条 Lead 编排 + 2 个 worker lane，summary 默认折叠（`[false,false]`），点击可展开；roster 显示 Lead + 2 个 worker；发布 v6，页脚/indigo 主按钮/5 个 SVG/一票逻辑正常。
 - 动态工作流页（2026-12-27）：10 次真实 run 均可切换；v4 run 展示动态角色「配色与样式更新工程师」、工具 `read_project_state` / `write_app`、14 条事件、版本 v4、最终回复与时间线；v5 run 展示「配色统一工程师」；v6/v8 run 展示双 worker 的串行链；v1 run 展示 schema revision 1；图片问答 run 展示 Lead 直接处理（0 worker）；运行期间新 run 通过轮询自动出现；中英文和构建台入口正常。
-- 工作流 Tab 无限画布（2026-12-27）：构建台右侧「工作流」Tab 渲染 React Flow；默认自动跟随有 worker 的 v8 run（Pink Theme UI Worker → English Localization Worker），画布显示 Lead + 2 个 worker 的串行链（3 节点、2 条边：创建 → 串行）；滚轮缩放、小地图、Controls、节点详情、run 下拉、全屏页面均正常；中英文标签正常，无页面错误。
-- 串行可视化修正（2026-12-27）：之前画布把串行的 Pink v7 → English v8 画成了 Lead 下的并行分支；现已改为串行链（同 x、y 递增；边标「创建」/「串行」），画布/全屏页/聊天区均标注「串行」。运行时仍是串行，未引入并行调度。
-- UI 细节打磨（2026-12-27）：roster 单行平铺/横向滑动、无「智能体」标签；自定义 run 下拉（无原生 select、无冗长选项）；公开链接/发布/刷新/全屏按钮统一风格；移除提示性/解释性文案；自定义 Worker 总结折叠箭头；中英文与 run 切换、自动跟随回归通过。
+- 工作流 Tab 无限画布（2026-12-27）：构建台右侧「工作流」Tab 渲染 React Flow；默认自动跟随有 worker 的 v8 run（Pink Theme UI Worker → English Localization Worker），画布显示 Lead + 2 个 worker 的串行链（3 节点、2 条边：创建 → 串行）；滚轮缩放、小地图、Controls、节点详情、run 下拉均正常；中英文标签正常，无页面错误。
+- 串行可视化修正（2026-12-27）：之前画布把串行的 Pink v7 → English v8 画成了 Lead 下的并行分支；现已改为串行链（同 x、y 递增；边标「创建」/「串行」），画布/聊天区均标注「串行」。运行时仍是串行，未引入并行调度。
+- UI 细节打磨（2026-12-27）：roster 单行平铺/横向滑动、无「智能体」标签；自定义 run 下拉（无原生 select、无冗长选项）；公开链接/发布/刷新按钮统一风格；移除提示性/解释性文案；自定义 Worker 总结折叠箭头；中英文与 run 切换、自动跟随回归通过。
 - 已知限制见下文。
 
 ---
@@ -240,9 +238,9 @@ docs/                            技术方案与 Agent 架构
 - **Code 视图是虚拟拆分**：`styles.css` / `app.js` 从 `index.html` 中提取，并非磁盘上的多文件项目；`app/index.html` 是唯一构建产物。生成物保持单文件 HTML，不升级为多文件 file bundle；Code 视图只做文件夹形式展示。
 - **内联素材不单独展示**：应用中的 SVG / 图片以内联形式存在 `index.html` 中，Code 视图不创建 `assets/` 文件夹；不能引用外部图片/CDN。现有投票应用 v6 的中文界面内含 5 个内联 SVG 装饰，但它们不是独立文件。
 - **语言**：平台 UI 支持中文/English；应用内容语言在生成/编辑时由当前 UI 语言决定，已有版本不会自动重写。
-- **多 worker 仍为串行**：运行时单写者锁保证 worker 依次执行（最多 3 个）；聊天区 lane 按任务分组展示，画布/全屏页用串行链表示真实执行顺序，不表示并行。
-- **工作流为只读回放**：画布 Tab 和全屏页读取已持久化的 run/task/event/artifact；不提供重跑、取消、编辑或跨项目聚合；画布每 2 秒轮询、全屏页每 3 秒轮询（不是 SSE），最多展示最近 20 次 run；模型名未单独持久化，展示的是已记录的工具/事件/usage。
-- **工作流没有单独鉴权**：任何拿到 `/projects/<id>/workflow` 链接的人都能看到该项目的 run 历史（与项目编辑页同级的无登录取舍）。
+- **多 worker 仍为串行**：运行时单写者锁保证 worker 依次执行（最多 3 个）；聊天区 lane 按任务分组展示，画布用串行链表示真实执行顺序，不表示并行。
+- **工作流为只读回放**：画布 Tab 读取已持久化的 run/task/event/artifact；不提供重跑、取消、编辑或跨项目聚合；每 2 秒轮询（不是 SSE），最多展示最近 20 次 run；模型名未单独持久化，展示的是已记录的工具/事件/usage。
+- **工作流没有单独鉴权**：任何能打开该项目构建台的人都能通过「工作流」Tab 看到 run 历史；`GET /api/projects/[id]/workflow` 与项目其他 API 同级，无登录保护。
 - **画布节点只读**：节点可拖动调整位置（仅前端视图，不持久化），不能连线或编辑；刷新/切换 run 后位置会重置为自动布局。
 
 ---
