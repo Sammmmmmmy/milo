@@ -745,9 +745,9 @@ export default function BuilderClient({
               )}
             </div>
 
-            {running || visibleEvents.length > 0 ? (
+            {running || visibleEvents.length > 0 || tasks.length > 0 ? (
               <div className="mt-5">
-                <div className="mb-2 flex items-center gap-2">
+                <div className="mb-2 flex flex-wrap items-center gap-2">
                   <span className="text-[10px] font-bold uppercase tracking-[0.16em] text-slate-400">
                     {t("Working Process")}
                   </span>
@@ -757,14 +757,165 @@ export default function BuilderClient({
                       {t("Live")}
                     </span>
                   ) : null}
+                  {tasks.length > 0 ? (
+                    <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[10px] font-medium text-slate-500">
+                      {tasks.length === 1
+                        ? t("1 worker")
+                        : t("{count} workers", { count: tasks.length })}
+                    </span>
+                  ) : null}
                 </div>
-                <div className="flex flex-col gap-2">{visibleEvents.map((event) => renderEvent(event))}</div>
-                {running && visibleEvents.length === 0 ? (
-                  <div className="flex items-center gap-2 text-xs text-slate-400">
-                    <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-indigo-500" />
-                    {t("Lead is starting…")}
-                  </div>
-                ) : null}
+
+                {(() => {
+                  const taskIds = new Set(tasks.map((task) => task.id));
+                  const leadEvents = visibleEvents.filter(
+                    (event) => !event.taskId || !taskIds.has(asString(event.taskId)),
+                  );
+                  return (
+                    <>
+                      {leadEvents.length ? (
+                        <div>
+                          <div className="mb-1.5 px-1 text-[10px] font-semibold uppercase tracking-[0.12em] text-slate-400">
+                            {t("Lead orchestration")}
+                          </div>
+                          <div className="flex flex-col gap-2">
+                            {leadEvents.map((event) => renderEvent(event))}
+                          </div>
+                        </div>
+                      ) : null}
+
+                      {tasks.length ? (
+                        <div className={leadEvents.length ? "mt-3" : undefined}>
+                          <div className="mb-1.5 flex items-center gap-2 px-1">
+                            <span className="text-[10px] font-semibold uppercase tracking-[0.12em] text-slate-400">
+                              {t("Worker tasks")}
+                            </span>
+                            <span className="text-[10px] text-slate-300">·</span>
+                            <span className="text-[10px] text-slate-400">
+                              {tasks.length === 1
+                                ? t("1 worker")
+                                : t("{count} workers", { count: tasks.length })}
+                            </span>
+                          </div>
+                          <div className="flex flex-col gap-2">
+                            {tasks.map((task) => {
+                              const laneEvents = visibleEvents.filter(
+                                (event) =>
+                                  event.taskId === task.id &&
+                                  event.type !== "worker_started" &&
+                                  event.type !== "worker_finished",
+                              );
+                              const statusTone =
+                                task.status === "succeeded"
+                                  ? "bg-emerald-50 text-emerald-700"
+                                  : task.status === "failed"
+                                    ? "bg-red-50 text-red-700"
+                                    : "bg-indigo-50 text-indigo-700";
+                              const statusDot =
+                                task.status === "succeeded"
+                                  ? "bg-emerald-500"
+                                  : task.status === "failed"
+                                    ? "bg-red-500"
+                                    : "animate-pulse bg-indigo-500";
+                              const statusLabel =
+                                task.status === "succeeded"
+                                  ? t("Succeeded")
+                                  : task.status === "failed"
+                                    ? t("Failed")
+                                    : t("Running");
+                              const avatar =
+                                Array.from(task.roleTitle.trim()).slice(0, 2).join("") ||
+                                "W";
+                              const waiting =
+                                task.status === "running" &&
+                                !laneEvents.length &&
+                                !task.summary &&
+                                !task.error;
+                              return (
+                                <div
+                                  key={task.id}
+                                  className={`overflow-hidden rounded-xl border bg-white shadow-sm ${
+                                    task.status === "failed"
+                                      ? "border-red-200"
+                                      : "border-slate-200"
+                                  }`}
+                                >
+                                  <div className="flex items-start gap-2.5 p-3">
+                                    <span className="grid h-7 w-7 shrink-0 place-items-center rounded-lg bg-gradient-to-br from-indigo-500 to-violet-500 text-[9px] font-black text-white">
+                                      {avatar}
+                                    </span>
+                                    <div className="min-w-0 flex-1">
+                                      <div className="flex flex-wrap items-center gap-2">
+                                        <span className="truncate text-xs font-semibold text-slate-800">
+                                          {task.roleTitle}
+                                        </span>
+                                        <span
+                                          className={`inline-flex shrink-0 items-center gap-1 rounded-full px-2 py-0.5 text-[9px] font-semibold ${statusTone}`}
+                                        >
+                                          <span
+                                            className={`h-1.5 w-1.5 rounded-full ${statusDot}`}
+                                          />
+                                          {statusLabel}
+                                        </span>
+                                        <span className="ml-auto text-[9px] text-slate-400">
+                                          {task.capabilities.map((capability) => t(capability)).join(" · ")}
+                                        </span>
+                                      </div>
+                                    </div>
+                                  </div>
+
+                                  {laneEvents.length || task.summary || task.error || waiting ? (
+                                    <div className="border-t border-slate-100 px-3 py-2.5">
+                                      {laneEvents.length ? (
+                                        <div className="flex flex-col gap-2">
+                                          {laneEvents.map((event) => renderEvent(event))}
+                                        </div>
+                                      ) : null}
+
+                                      {waiting ? (
+                                        <div className="flex items-center gap-2 py-0.5 text-[11px] text-slate-400">
+                                          <span className="h-3 w-3 animate-spin rounded-full border-2 border-indigo-200 border-t-indigo-600" />
+                                          {t("Working…")}
+                                        </div>
+                                      ) : null}
+
+                                      {task.summary ? (
+                                        <details
+                                          className="mt-2"
+                                          open={tasks.length <= 1 ? true : undefined}
+                                        >
+                                          <summary className="cursor-pointer text-[10px] font-semibold text-indigo-600">
+                                            {t("Worker summary")}
+                                          </summary>
+                                          <div className="mt-2 max-h-48 overflow-y-auto rounded-lg bg-slate-50 p-2.5">
+                                            <MarkdownLite text={task.summary} />
+                                          </div>
+                                        </details>
+                                      ) : null}
+
+                                      {task.error ? (
+                                        <p className="mt-2 text-[11px] leading-5 text-red-700">
+                                          {task.error}
+                                        </p>
+                                      ) : null}
+                                    </div>
+                                  ) : null}
+                                </div>
+                              );
+                            })}
+                          </div>
+                        </div>
+                      ) : null}
+
+                      {running && visibleEvents.length === 0 && tasks.length === 0 ? (
+                        <div className="flex items-center gap-2 text-xs text-slate-400">
+                          <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-indigo-500" />
+                          {t("Lead is starting…")}
+                        </div>
+                      ) : null}
+                    </>
+                  );
+                })()}
               </div>
             ) : null}
           </div>

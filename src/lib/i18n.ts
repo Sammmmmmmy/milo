@@ -199,6 +199,8 @@ const zh: Record<string, string> = {
     "本次运行仍在进行，页面会自动刷新。",
   "{count} steps": "{count} 步",
   "Lead / worker activity": "Lead / Worker 活动",
+  "Lead orchestration": "Lead 编排",
+  "Worker tasks": "Worker 任务",
   "Waiting for the worker…": "Worker 正在处理…",
   "No summary yet.": "还没有总结。",
   "Click a node for details": "点击节点查看详情",

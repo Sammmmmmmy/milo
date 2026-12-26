@@ -6,11 +6,13 @@
 
 ![Molecule builder](spikes/screenshots/final-builder-palette-zh.png)
 
-![Published Team Polls app (v5, Chinese)](spikes/screenshots/final-public-v5-zh.png)
+![Published Team Polls app (v6, Chinese)](spikes/screenshots/final-public-v6-zh.png)
+
+![Multi-worker chat lanes](spikes/screenshots/final-builder-multi-zh.png)
 
 ![Image upload in chat](spikes/screenshots/final-image-upload-zh.png)
 
-![Dynamic workflow canvas tab](spikes/screenshots/final-workflow-canvas-zh.png)
+![Dynamic workflow canvas tab with two workers](spikes/screenshots/final-workflow-canvas-multi-zh.png)
 
 ![Dynamic workflow full page](spikes/screenshots/final-workflow-zh.png)
 
@@ -31,6 +33,7 @@
 - **运行时隔离**：生成应用运行在 `sandbox="allow-scripts"` iframe 中，没有 same-origin、cookies、localStorage、任意网络请求；数据只能通过注入 SDK 的 postMessage 桥访问。
 - **确定性校验**：`write_app` 用 `parse5` + `acorn` 检查 HTML 结构、JS 语法、禁用 API、外链资源和 SDK 使用；不包含 AI QA。
 - **每浏览器匿名 ID**：宿主给每个浏览器一个随机 `visitorId`（存在宿主页面的 localStorage），可用于“每浏览器一票”等场景；它不是登录或鉴权。
+- **多 worker 聊天展示**：聊天消息区保持“用户 ↔ Lead”，worker 不刷屏；Working Process 拆成 **Lead 编排**（spawn/工具调用）和 **Worker 任务 lane**（每个 worker 独立卡片：角色、状态、capabilities、工具调用、版本/artifact、可折叠总结）。2 个及以上 worker 时总结默认折叠，只有 1 个 worker 时自动展开；最多 3 个 worker。工作流画布自动呈现 Lead → 多 worker 分支；当前运行时仍由单写者顺序执行。
 - **统一视觉配色**：平台主色统一为 indigo（用户气泡、Lead、主按钮、版本卡、选中态）；卡片采用白色/浅灰底；emerald 仅用于成功状态的小圆点/小徽标（Worker ✓、已发布），amber 仅用于未发布/非当前，red 仅用于错误。生成应用 v5 的主按钮与强调色也改为 indigo 系列，与平台主色一致。
 - **对话图片上传（多模态）**：构建台输入框左下角「图片」按钮，支持选择、粘贴、拖拽 PNG/JPG/WebP/GIF，最多 4 张；大图会先在浏览器压缩到最长边 1600px 的 JPEG。图片随消息存进 `messages.images`、显示在对话里；含图对话自动切换到 `deepseek-v4-flash-vision-exp`，Lead 和 worker 都能看图；后续纯文字追问仍可引用最近的图片。图片是对话输入，不会成为应用的独立素材，也不是 AI 生图/素材库功能。
 - **中英文切换**：首页/构建台右上角可切换 `中文` / `EN`；通过 cookie 记忆，优先跟随浏览器 `Accept-Language`，服务端初始渲染不闪烁。界面、Working Process、版本区、Data 区均已翻译；新生成的应用文案与 Lead 回复跟随当前语言（旧应用内容不会自动翻译）。
@@ -145,8 +148,9 @@ pnpm build && pnpm start
 - 图片对话（2026-12-27）：上传首页截图问“左上角品牌名” → Lead 回答 `Molecule`（消息 `images` 持久化，刷新后仍显示）；不附图片追问副标题 → 仍能引用上一张图，回答 `Atoms 风格应用生成器`。
 - 图片 + worker：上传截图并要求“参考截图改配色” → vision worker 读取图片并产出 v4（21s），保留 5 个内联 SVG 与全部功能；发布 v4，公开页中文显示正常、一票逻辑正常。
 - 配色统一（2026-12-27）：Worker 完成卡从整块绿底改为白卡 + 绿色 ✓ 小图标；roster worker 标签改白底 + 状态点；用户气泡/Lead/版本卡/选中态统一 indigo；Team Polls v5 主按钮与强调色从 emerald 改为 indigo；公开页、5 个内联 SVG、数据模型与一票逻辑保持不变。
-- 动态工作流页（2026-12-27）：8 次真实 run 均可切换；v4 run 展示动态角色「配色与样式更新工程师」、工具 `read_project_state` / `write_app`、14 条事件、版本 v4、最终回复与时间线；v5 run 展示「配色统一工程师」；v1 run 展示 schema revision 1；图片问答 run 展示 Lead 直接处理（0 worker）；运行期间新 run 通过轮询自动出现；中英文和构建台入口正常。
-- 工作流 Tab 无限画布（2026-12-27）：构建台右侧「工作流」Tab 渲染 React Flow；默认自动跟随有 worker 的 v5 run，画布同时显示 Lead 和「配色统一工程师」两个节点并通过「创建」边连接；滚轮缩放生效（viewport transform 改变）；小地图/Controls/「全屏页面」正常；节点点击打开详情面板；run 下拉切到 #7（Lead-only）只剩 Lead 节点，切回自动恢复 2 个节点；中英文标签正常，无页面错误。
+- 多 worker 展示（2026-12-27）：真实 2-worker run（「页脚改造规划师」先产出 artifact →「页脚实现工程师」改代码）→ v6 页脚新增「由 Molecule 生成」；Working Process 显示 2 条 Lead 编排 + 2 个 worker lane，summary 默认折叠（`[false,false]`），点击可展开；roster 显示 Lead + 2 个 worker；画布显示 3 个节点、2 条「创建」边；发布 v6，页脚/indigo 主按钮/5 个 SVG/一票逻辑正常。
+- 动态工作流页（2026-12-27）：9 次真实 run 均可切换；v4 run 展示动态角色「配色与样式更新工程师」、工具 `read_project_state` / `write_app`、14 条事件、版本 v4、最终回复与时间线；v5 run 展示「配色统一工程师」；v6 run 展示两个 worker 的分支；v1 run 展示 schema revision 1；图片问答 run 展示 Lead 直接处理（0 worker）；运行期间新 run 通过轮询自动出现；中英文和构建台入口正常。
+- 工作流 Tab 无限画布（2026-12-27）：构建台右侧「工作流」Tab 渲染 React Flow；默认自动跟随有 worker 的 v6 run，画布同时显示 Lead + 2 个 worker 节点（3 节点、2 条边），滚轮缩放、小地图、Controls、节点详情、run 下拉、全屏页面均正常；中英文标签正常，无页面错误。
 - 已知限制见下文。
 
 ---
@@ -231,8 +235,9 @@ docs/                            技术方案与 Agent 架构
 - **无登录/无所有权**：任何知道 `/projects/<id>` 的人都可以编辑/发布；这是“无登录 + 单用户 Demo”的取舍。
 - **生成应用功能**：不支持任意 npm、后端服务、WebSocket、外部网络；仅单文件 HTML + 平台 SDK。
 - **Code 视图是虚拟拆分**：`styles.css` / `app.js` 从 `index.html` 中提取，并非磁盘上的多文件项目；`app/index.html` 是唯一构建产物。生成物保持单文件 HTML，不升级为多文件 file bundle；Code 视图只做文件夹形式展示。
-- **内联素材不单独展示**：应用中的 SVG / 图片以内联形式存在 `index.html` 中，Code 视图不创建 `assets/` 文件夹；不能引用外部图片/CDN。现有投票应用 v5 的中文界面内含 5 个内联 SVG 装饰，但它们不是独立文件。
+- **内联素材不单独展示**：应用中的 SVG / 图片以内联形式存在 `index.html` 中，Code 视图不创建 `assets/` 文件夹；不能引用外部图片/CDN。现有投票应用 v6 的中文界面内含 5 个内联 SVG 装饰，但它们不是独立文件。
 - **语言**：平台 UI 支持中文/English；应用内容语言在生成/编辑时由当前 UI 语言决定，已有版本不会自动重写。
+- **多 worker 仍为串行**：运行时单写者锁保证 worker 依次执行（最多 3 个）；聊天区 lane 按任务分组展示，不代表并行执行；画布可同时显示所有分支。
 - **工作流为只读回放**：画布 Tab 和全屏页读取已持久化的 run/task/event/artifact；不提供重跑、取消、编辑或跨项目聚合；画布每 2 秒轮询、全屏页每 3 秒轮询（不是 SSE），最多展示最近 20 次 run；模型名未单独持久化，展示的是已记录的工具/事件/usage。
 - **工作流没有单独鉴权**：任何拿到 `/projects/<id>/workflow` 链接的人都能看到该项目的 run 历史（与项目编辑页同级的无登录取舍）。
 - **画布节点只读**：节点可拖动调整位置（仅前端视图，不持久化），不能连线或编辑；刷新/切换 run 后位置会重置为自动布局。
