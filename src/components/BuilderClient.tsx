@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useEffect, useMemo, useRef, useState } from "react";
 import AppFrame from "./AppFrame";
+import CodeViewer from "./CodeViewer";
 import LanguageToggle from "./LanguageToggle";
 import MarkdownLite from "./MarkdownLite";
 import { useLanguage } from "./LanguageProvider";
@@ -772,19 +773,14 @@ export default function BuilderClient({
 
           {tab === "code" ? (
             selectedVersion ? (
-              <div className="flex min-h-0 flex-1 flex-col">
-                <div className="flex items-center justify-between border-b border-slate-100 bg-slate-50/70 px-4 py-2 text-[11px] text-slate-500">
-                  <span>
-                    {t("{chars} characters · HTML/CSS/JS", {
-                      chars: selectedVersion.html.length.toLocaleString(),
-                    })}
-                  </span>
-                  <span className="font-mono text-slate-400">{selectedVersion.id}</span>
-                </div>
-                <pre className="scrollbar-thin min-h-0 flex-1 overflow-auto bg-slate-950 p-4 text-[11px] leading-5 text-slate-200">
-                  <code>{selectedVersion.html}</code>
-                </pre>
-              </div>
+              <CodeViewer
+                key={selectedVersion.id}
+                html={selectedVersion.html}
+                schema={selectedVersion.schemaSnapshot}
+                projectName={project.name}
+                versionNumber={selectedVersion.number}
+                summary={selectedVersion.summary}
+              />
             ) : (
               <EmptyPanel text={t("No version yet.")} />
             )
