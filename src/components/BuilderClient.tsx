@@ -7,6 +7,7 @@ import CodeViewer from "./CodeViewer";
 import LanguageToggle from "./LanguageToggle";
 import MarkdownLite from "./MarkdownLite";
 import { useLanguage } from "./LanguageProvider";
+import WorkflowCanvas from "./WorkflowCanvas";
 import { formatDateTime } from "@/lib/i18n";
 import type {
   AgentEvent,
@@ -18,7 +19,7 @@ import type {
   Version,
 } from "@/lib/types";
 
-type Tab = "preview" | "code" | "data" | "versions";
+type Tab = "preview" | "code" | "data" | "versions" | "workflow";
 
 type UiTask = {
   id: string;
@@ -619,12 +620,6 @@ export default function BuilderClient({
             </div>
           </div>
           <div className="ml-auto flex items-center gap-2">
-            <Link
-              href={`/projects/${projectId}/workflow`}
-              className="inline-flex items-center gap-1 rounded-lg px-2.5 py-1.5 text-xs font-semibold text-slate-600 transition hover:bg-slate-100 hover:text-indigo-700"
-            >
-              {t("Workflow")} ↗
-            </Link>
             <LanguageToggle />
             {project.publishedVersionId ? (
               <a
@@ -756,12 +751,6 @@ export default function BuilderClient({
                       {t("Live")}
                     </span>
                   ) : null}
-                  <Link
-                    href={`/projects/${projectId}/workflow`}
-                    className="ml-auto text-[10px] font-semibold text-indigo-600 hover:underline"
-                  >
-                    {t("View workflow")} →
-                  </Link>
                 </div>
                 <div className="flex flex-col gap-2">{visibleEvents.map((event) => renderEvent(event))}</div>
                 {running && visibleEvents.length === 0 ? (
@@ -910,6 +899,7 @@ export default function BuilderClient({
                 ["code", t("Code")],
                 ["data", t("Data")],
                 ["versions", versions.length ? `${t("Versions")} · ${versions.length}` : t("Versions")],
+                ["workflow", t("Workflow")],
               ] as Array<[Tab, string]>
             ).map(([key, label]) => (
               <button
@@ -926,7 +916,7 @@ export default function BuilderClient({
               </button>
             ))}
             <div className="ml-auto flex items-center gap-2">
-              {selectedVersion ? (
+              {selectedVersion && tab !== "workflow" ? (
                 <span className="hidden text-[11px] text-slate-400 sm:inline">
                   {t("viewing v{n}", { n: selectedVersion.number })}
                   {selectedVersion.id !== project.currentVersionId ? ` ${t("(not current)")}` : ""}
@@ -979,6 +969,8 @@ export default function BuilderClient({
               </div>
             )
           ) : null}
+
+          {tab === "workflow" ? <WorkflowCanvas projectId={projectId} /> : null}
 
           {tab === "code" ? (
             selectedVersion ? (
