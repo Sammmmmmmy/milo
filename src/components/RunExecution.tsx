@@ -96,56 +96,67 @@ function ChevronIcon({ open }: { open: boolean }) {
   );
 }
 
+const SUMMARY_CLAMP_HEIGHT = 52;
+
 function CollapsibleSummary({ text }: { text: string }) {
   const { t } = useLanguage();
   const [expanded, setExpanded] = useState(false);
   const [overflowing, setOverflowing] = useState(false);
-  const clampRef = useRef<HTMLDivElement>(null);
-  const plainText = text.replace(/\s+/g, " ").trim();
+  const [contentHeight, setContentHeight] = useState(0);
+  const contentRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
-    if (expanded) return;
-    const element = clampRef.current;
+    const element = contentRef.current;
     if (!element) return;
-    const check = () => setOverflowing(element.scrollHeight > element.clientHeight + 1);
-    const frame = window.requestAnimationFrame(check);
-    const observer = new ResizeObserver(check);
+    const measure = () => {
+      const fullHeight = element.scrollHeight;
+      setContentHeight(fullHeight);
+      setOverflowing(fullHeight > SUMMARY_CLAMP_HEIGHT + 1);
+    };
+    const frame = window.requestAnimationFrame(measure);
+    const observer = new ResizeObserver(measure);
     observer.observe(element);
     return () => {
       window.cancelAnimationFrame(frame);
       observer.disconnect();
     };
-  }, [expanded, text]);
+  }, [text]);
 
   return (
     <div>
-      {expanded ? (
-        <MarkdownLite text={text} compact />
-      ) : (
-        <div ref={clampRef} className="collapsible-summary">
-          {plainText}
+      <div
+        className="summary-clip"
+        style={{
+          maxHeight: expanded ? (contentHeight ? contentHeight : undefined) : SUMMARY_CLAMP_HEIGHT,
+        }}
+      >
+        <div ref={contentRef}>
+          <MarkdownLite text={text} compact />
         </div>
-      )}
+      </div>
       {overflowing || expanded ? (
-        <button
-          type="button"
-          onClick={() => setExpanded((previous) => !previous)}
-          className="mt-1 inline-flex items-center gap-1 text-[10px] font-semibold text-indigo-600 transition hover:text-indigo-700"
-        >
-          {expanded ? t("Collapse") : t("Expand")}
-          <svg
-            viewBox="0 0 12 12"
-            fill="none"
-            stroke="currentColor"
-            strokeWidth="1.5"
-            strokeLinecap="round"
-            strokeLinejoin="round"
-            aria-hidden
-            className={`h-2.5 w-2.5 transition-transform ${expanded ? "rotate-180" : ""}`}
+        <div className="mt-1 flex justify-end">
+          <button
+            type="button"
+            onClick={() => setExpanded((previous) => !previous)}
+            aria-expanded={expanded}
+            className="summary-toggle inline-flex items-center gap-0.5 text-[10px] font-medium text-slate-400 transition hover:text-slate-600 hover:underline hover:underline-offset-2 active:opacity-70"
           >
-            <path d="M2.5 4.5 6 8l3.5-3.5" />
-          </svg>
-        </button>
+            {expanded ? t("Collapse") : t("Expand")}
+            <svg
+              viewBox="0 0 12 12"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="1.5"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              aria-hidden
+              className={`h-2.5 w-2.5 transition-transform duration-300 ${expanded ? "rotate-180" : ""}`}
+            >
+              <path d="M2.5 4.5 6 8l3.5-3.5" />
+            </svg>
+          </button>
+        </div>
       ) : null}
     </div>
   );

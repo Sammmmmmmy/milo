@@ -316,12 +316,29 @@ details.worker-summary[open] > summary::before {
   }
 }
 
-/* 3-line clamp for long agent summaries; expand button is rendered by React */
-.collapsible-summary {
-  display: block;
+/* Smooth 3-line clamp for long agent summaries (Markdown stays rendered) */
+.summary-clip {
   overflow: hidden;
-  max-height: calc(3 * 1.65em);
-  font-size: 10.5px;
-  line-height: 1.65;
-  color: #475569;
+  transition: max-height 0.32s cubic-bezier(0.22, 1, 0.36, 1);
+}
+.summary-toggle {
+  animation: summary-toggle-in 0.24s ease-out both;
+}
+@keyframes summary-toggle-in {
+  from {
+    opacity: 0;
+    transform: translateY(-2px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .summary-clip {
+    transition: none;
+  }
+  .summary-toggle {
+    animation: none;
+  }
 }
