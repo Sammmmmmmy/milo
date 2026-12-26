@@ -213,7 +213,7 @@ docs/                            技术方案与 Agent 架构
 - **运行时限制**：单次 run 有 step/worker 上限（Lead 6 steps、worker 10 steps、最多 3 workers、每个 run 300s 目标）；复杂需求可能需要多轮对话。
 - **无登录/无所有权**：任何知道 `/projects/<id>` 的人都可以编辑/发布；这是“无登录 + 单用户 Demo”的取舍。
 - **生成应用功能**：不支持任意 npm、后端服务、WebSocket、外部网络；仅单文件 HTML + 平台 SDK。
-- **Code 视图是虚拟拆分**：`styles.css` / `app.js` 从 `index.html` 中提取，并非磁盘上的多文件项目；`app/index.html` 是唯一构建产物。真正的多文件项目 + 图片上传/素材库需要把生成物升级为 file bundle，属于下一阶段。
+- **Code 视图是虚拟拆分**：`styles.css` / `app.js` 从 `index.html` 中提取，并非磁盘上的多文件项目；`app/index.html` 是唯一构建产物。生成物保持单文件 HTML，不升级为多文件 file bundle；Code 视图只做文件夹形式展示。
 - **内联素材不单独展示**：应用中的 SVG / 图片以内联形式存在 `index.html` 中，Code 视图不创建 `assets/` 文件夹；不能引用外部图片/CDN。现有投票应用 v3 的中文界面内含 5 个内联 SVG 装饰，但它们不是独立文件。
 - **语言**：平台 UI 支持中文/English；应用内容语言在生成/编辑时由当前 UI 语言决定，已有版本不会自动重写。
 
