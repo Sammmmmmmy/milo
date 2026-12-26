@@ -16,6 +16,8 @@ const zh: Record<string, string> = {
   "working web app": "可用的 Web 应用",
   "Molecule creates the app, gives it a real Postgres schema and lets you iterate with version history, rollback and a public link. No login required.":
     "Molecule 负责生成应用、分配真实的 Postgres schema，并支持版本迭代、回滚和公开链接。无需登录。",
+  "Molecule creates the app, gives it a real Postgres schema and lets you iterate with version history, rollback and a public link.":
+    "Molecule 负责生成应用、分配真实的 Postgres schema，并支持版本迭代、回滚和公开链接。",
   "Describe the app you want to build…": "描述你想做的应用…",
   "App name (optional)": "应用名称（可选）",
   "Build my app": "生成应用",
