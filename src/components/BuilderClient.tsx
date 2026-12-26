@@ -519,7 +519,7 @@ export default function BuilderClient({
       case "schema_committed":
         return (
           <div key={event.key} className="flex items-center gap-2 px-1 text-[11px] text-slate-500">
-            <span className="text-emerald-500">▣</span>
+            <span className="text-violet-400">▣</span>
             {t("Schema committed · revision {rev} · {count} tables", {
               rev: String(event.schemaRevision ?? "?"),
               count: String(event.tableCount ?? "?"),
@@ -561,20 +561,26 @@ export default function BuilderClient({
         return (
           <div
             key={event.key}
-            className={`rounded-xl border p-3 shadow-sm ${
-              event.ok === true
-                ? "border-emerald-200 bg-emerald-50/60"
-                : "border-red-200 bg-red-50/60"
+            className={`rounded-xl border bg-white p-3 shadow-sm ${
+              event.ok === true ? "border-slate-200" : "border-red-200"
             }`}
           >
             <div className="flex items-center gap-2 text-xs font-semibold">
-              <span>{event.ok === true ? "✓" : "!"}</span>
-              <span className={event.ok === true ? "text-emerald-800" : "text-red-800"}>
+              <span
+                className={`grid h-5 w-5 shrink-0 place-items-center rounded-full text-[10px] ${
+                  event.ok === true
+                    ? "bg-emerald-50 text-emerald-600"
+                    : "bg-red-50 text-red-600"
+                }`}
+              >
+                {event.ok === true ? "✓" : "!"}
+              </span>
+              <span className={event.ok === true ? "text-slate-800" : "text-red-800"}>
                 {t(event.ok === true ? "Worker finished" : "Worker needs attention")} · {roleTitle}
               </span>
             </div>
             {asString(event.summary) ? (
-              <div className="mt-2 max-h-40 overflow-y-auto rounded-lg bg-white/70 p-2">
+              <div className="mt-2 max-h-40 overflow-y-auto rounded-lg bg-slate-50 p-2.5">
                 <MarkdownLite text={asString(event.summary)} />
               </div>
             ) : null}
@@ -671,7 +677,7 @@ export default function BuilderClient({
                     task.status === "running"
                       ? "border-indigo-200 bg-indigo-50 text-indigo-700"
                       : task.status === "succeeded"
-                        ? "border-emerald-200 bg-emerald-50 text-emerald-700"
+                        ? "border-slate-200 bg-white text-slate-700"
                         : "border-red-200 bg-red-50 text-red-700"
                   }`}
                 >
@@ -1106,7 +1112,7 @@ export default function BuilderClient({
                               type="button"
                               disabled={busy || running}
                               onClick={() => void rollbackTo(version.id)}
-                              className="rounded-lg border border-slate-200 px-2.5 py-1 text-[11px] font-semibold text-slate-600 hover:border-amber-300 hover:bg-amber-50 hover:text-amber-700 disabled:cursor-not-allowed disabled:opacity-50"
+                              className="rounded-lg border border-slate-200 px-2.5 py-1 text-[11px] font-semibold text-slate-600 hover:border-indigo-300 hover:bg-indigo-50 hover:text-indigo-700 disabled:cursor-not-allowed disabled:opacity-50"
                             >
                               {t("Restore as current")}
                             </button>

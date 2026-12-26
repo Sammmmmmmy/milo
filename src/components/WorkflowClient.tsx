@@ -97,13 +97,13 @@ function eventDotClass(event: AgentEvent): string {
     case "worker_started":
       return "bg-indigo-500";
     case "worker_tool":
-      return "bg-sky-500";
+      return "bg-indigo-400";
     case "schema_committed":
-      return "bg-violet-500";
+      return "bg-violet-400";
     case "version_created":
-      return "bg-emerald-500";
+      return "bg-indigo-600";
     case "artifact_saved":
-      return "bg-amber-500";
+      return "bg-indigo-300";
     case "worker_finished":
       return event.payload.ok === true ? "bg-emerald-500" : "bg-red-500";
     case "run_failed":
@@ -701,7 +701,7 @@ export default function WorkflowClient({
                                     {taskArtifacts.map((artifact) => (
                                       <span
                                         key={artifact.id}
-                                        className="rounded-md bg-amber-50 px-1.5 py-0.5 text-[9px] font-semibold text-amber-700 ring-1 ring-amber-100"
+                                        className="rounded-md bg-indigo-50 px-1.5 py-0.5 text-[9px] font-semibold text-indigo-700 ring-1 ring-indigo-100"
                                       >
                                         {t("Artifact saved")} · {t(artifact.kind)}
                                       </span>
@@ -719,7 +719,7 @@ export default function WorkflowClient({
                                     <span>{t("{count} steps", { count: steps })}</span>
                                   ) : null}
                                   {versionNumber != null ? (
-                                    <span className="font-semibold text-emerald-600">
+                                    <span className="font-semibold text-indigo-600">
                                       v{versionNumber}
                                     </span>
                                   ) : null}
@@ -762,22 +762,22 @@ export default function WorkflowClient({
                         {selectedRun.version ? (
                           <Link
                             href={`/projects/${projectId}`}
-                            className="rounded-2xl border border-emerald-200 bg-emerald-50/60 p-4 transition hover:border-emerald-300 hover:bg-emerald-50"
+                            className="rounded-2xl border border-indigo-200 bg-indigo-50/60 p-4 transition hover:border-indigo-300 hover:bg-indigo-50"
                           >
-                            <div className="text-[9px] font-bold uppercase tracking-[0.14em] text-emerald-600">
+                            <div className="text-[9px] font-bold uppercase tracking-[0.14em] text-indigo-600">
                               {t("Version")}
                             </div>
                             <div className="mt-1 text-lg font-bold text-slate-900">
                               v{selectedRun.version.number}
                             </div>
-                            <div className="mt-1 text-[10px] font-semibold text-emerald-700">
+                            <div className="mt-1 text-[10px] font-semibold text-indigo-700">
                               {t("View in builder")} →
                             </div>
                           </Link>
                         ) : null}
                         {selectedRun.schemaRevision != null ? (
-                          <div className="rounded-2xl border border-violet-200 bg-violet-50/60 p-4">
-                            <div className="text-[9px] font-bold uppercase tracking-[0.14em] text-violet-600">
+                          <div className="rounded-2xl border border-slate-200 bg-white p-4">
+                            <div className="text-[9px] font-bold uppercase tracking-[0.14em] text-slate-400">
                               {t("Data model")}
                             </div>
                             <div className="mt-1 text-lg font-bold text-slate-900">
@@ -788,15 +788,15 @@ export default function WorkflowClient({
                           </div>
                         ) : null}
                         {artifactKinds.length ? (
-                          <div className="rounded-2xl border border-amber-200 bg-amber-50/60 p-4">
-                            <div className="text-[9px] font-bold uppercase tracking-[0.14em] text-amber-600">
+                          <div className="rounded-2xl border border-slate-200 bg-white p-4">
+                            <div className="text-[9px] font-bold uppercase tracking-[0.14em] text-slate-400">
                               {t("Artifacts")}
                             </div>
                             <div className="mt-1.5 flex flex-wrap gap-1.5">
                               {artifactKinds.map((kind) => (
                                 <span
                                   key={kind}
-                                  className="rounded-md bg-white/80 px-2 py-0.5 text-[10px] font-semibold text-amber-700 ring-1 ring-amber-100"
+                                  className="rounded-md bg-indigo-50 px-2 py-0.5 text-[10px] font-semibold text-indigo-700 ring-1 ring-indigo-100"
                                 >
                                   {t(kind)}
                                 </span>

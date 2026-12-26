@@ -260,12 +260,12 @@ function WorkerNode({ data, selected }: NodeProps) {
         <span>{duration != null ? formatDuration(duration) : t("Running")}</span>
         {steps != null ? <span>{t("{count} steps", { count: steps })}</span> : null}
         {artifacts.length ? (
-          <span className="text-amber-600">
+          <span className="text-indigo-500">
             {artifacts.length} {t("Artifacts")}
           </span>
         ) : null}
         {versionNumber != null ? (
-          <span className="font-semibold text-emerald-600">v{versionNumber}</span>
+          <span className="font-semibold text-indigo-600">v{versionNumber}</span>
         ) : null}
         {summary ? (
           <span className="ml-auto text-indigo-500">{t("Click a node for details")}</span>
@@ -788,7 +788,7 @@ export default function WorkflowCanvas({ projectId }: { projectId: string }) {
                     {inspectedWorkerArtifacts.map((artifact) => (
                       <span
                         key={artifact.id}
-                        className="rounded-md bg-amber-50 px-1.5 py-0.5 text-[9px] font-semibold text-amber-700 ring-1 ring-amber-100"
+                        className="rounded-md bg-indigo-50 px-1.5 py-0.5 text-[9px] font-semibold text-indigo-700 ring-1 ring-indigo-100"
                       >
                         {t(artifact.kind)}
                       </span>
