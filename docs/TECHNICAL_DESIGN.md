@@ -1,5 +1,7 @@
 # 系统技术方案（Atoms Demo · 工作名 Molecule）
 
+> **命名说明（2026-12-27）**：用户界面中的 `Lead` 已更名为 **Milo**；内部运行时、变量与事件仍使用 `lead` / `lead_tool`。本文历史段落中的 `Lead` 指同一个固定编排角色。
+
 > 状态：Draft for review · P0 已实现并本地验证  
 > 日期：2026-12-26（2026-12-27 更新实现状态）  
 > 目标时长：6–8h（P0）  
@@ -211,6 +213,7 @@ DeepSeek API（deepseek-v4-pro / deepseek-flash）
 | `POST /api/projects` | 新建 project（携带匿名 browser_id） |
 | `GET /api/projects/[id]` | project 元数据 + versions |
 | `POST /api/projects/[id]/chat` (SSE) | 发起生成，流式返回 agent_events |
+| `GET /api/projects/[id]` | 返回项目状态：messages/versions/tasks/events/latestRunId/latestRun（含 status、error、startedAt、finishedAt、inputMessageId） |
 | `GET /api/projects/[id]/workflow` | 读取最近 20 次 run 的 tasks/events/artifacts/version，供工作流画布轮询 |
 | `GET /api/projects/[id]/runs/[runId]` | 回放一次 run |
 | `POST /api/apps/[id]/data` | Data API（SDK 桥调用，schema 校验） |
@@ -223,14 +226,14 @@ DeepSeek API（deepseek-v4-pro / deepseek-flash）
 
 ## 11. UI/UX
 
-- 构建台：左侧 chat；右侧 Preview / Code / Data / Versions 四面板。
-- Chat 中显示 **Lead** 与每个被创建 worker 的**动态角色标签**（不是固定名单）；worker 发言带 Working Process/活动卡片（步骤、工具调用）。
-- `write_app` 成功 → **Version card**（Preview / 版本历史 / 回滚 / 发布）。
-- `commit_schema` → Data 面板展示表结构。
-- 对齐 Atoms 的交互语义（活动卡、版本卡、Working Process），但 roster 是运行时动态生成的。
-- 多 worker 展示：聊天区保持用户 ↔ Lead；Working Process 拆成 Lead 编排 + 每个 worker 一个任务 lane；≥2 worker 时 summary 默认折叠，单 worker 自动展开；工作流画布按 Lead → worker 1 → worker 2 串行链展示（边标「创建」/「串行」）。当前单写者仍顺序执行（最多 3 worker），不做并行调度。
-- 视觉系统：平台主色统一 indigo（用户气泡、Lead、主按钮、版本卡、选中态）；卡片白/浅灰底；emerald 仅用于成功状态点/小徽标，amber 仅用于未发布/非当前，red 仅用于错误。生成应用 v5 的主按钮/强调色也改为 indigo，与平台一致。
-- 动态工作流：构建台右侧「工作流」Tab 使用 React Flow 画布（Lead 节点 + 动态 worker 任务节点，拖拽/平移/缩放/小地图/节点详情，2s 轮询、自动跟随最新 run）。只读回放；独立的全屏工作流页已移除。
+- 构建台：左侧 chat；右侧 Preview / Code / Data / Versions / Workflow 面板。
+- **对话区（2026-12-27 重做）**：最新一轮对话按“用户消息 → Milo 回复”组织；Milo 名字下方是可折叠的「查看/收起执行过程」（裸箭头 icon + 状态点 + 耗时；无 worker 数量、无工作流入口）；默认折叠，只展示 Milo 对话框 + 内嵌版本卡。展开后左侧一根竖线（对齐最外层执行过程），Milo 的实际工具动作是普通文本行（扳手 icon，无边框/背景）；每个 worker 是缩进分支，一根横线与名字后的状态点对齐；worker 用文字展示目标 → 执行过程（实际工具调用）→ 总结；状态点为绿/橙/红；不使用 worker 卡片、tabs、capability 列表或「串行」文字。
+- 结果预览：该 run 创建的最高版本以现有版本卡展示在 Milo 对话框内（版本号、真实版本摘要、字节数、预览）；不展示 v7 → v8 链；点击预览切到右侧预览面板。
+- 旧版 Working Process（Lead 编排 + worker lane/卡片）已移除；旧版全屏工作流页与聊天区工作流入口已移除。工作流画布仍按 Milo → worker 1 → worker 2 串行链展示（边标「创建」/「串行」）；当前单写者仍顺序执行（最多 3 worker），不做并行调度。
+- `commit_schema` → Data 面板展示表结构；`write_app` 成功 → version card / 版本历史 / 回滚 / 发布。
+- 视觉系统：平台主色 indigo（用户气泡、Milo、主按钮、版本卡、选中态）；卡片白/浅灰底；emerald/amber/red 只用于状态点（成功/运行中/失败）；生成应用 v5 主按钮/强调色改为 indigo。
+- 动态工作流：构建台右侧「工作流」Tab 使用 React Flow 画布（Milo 节点 + 动态 worker 任务节点，拖拽/平移/缩放/小地图/节点详情，2s 轮询、自动跟随最新 run）。只读回放；独立的全屏工作流页已移除。
+- 错误显示：worker 失败时名字后红点 + 真实错误；整个 run 失败时 Milo 区域显示错误文本；`ProjectState.latestRun` 提供 status/error/timing；无重试/取消按钮。
 
 ---
 
@@ -314,6 +317,7 @@ DeepSeek API（deepseek-v4-pro / deepseek-flash）
 - UI 细节（2026-12-27）：roster 去标签、单行平铺/横向滑动；自定义 run 菜单替代原生 select；按钮统一图标样式（公开链接/发布/刷新）；移除冗余说明文案；Worker 总结改自定义折叠箭头；画布/聊天区同步。
 - 后续增强（2026-12-27）：配色统一——Worker 完成卡改白卡 + 绿色状态点、worker roster 标签白底 + 状态点、版本卡/用户气泡/Lead/选中态统一 indigo；Team Polls v5 主按钮改 indigo；公开页与一票逻辑回归通过。
 - 后续增强（2026-12-27）：构建台「工作流」Tab + React Flow 无限画布（`WorkflowCanvas`）：Lead / worker 任务节点、自动布局、边标记、拖拽/缩放/平移/小地图、节点详情抽屉、run 下拉、自动跟随最新、2s 轮询；已验证节点渲染、缩放、节点详情、run 切换与自动跟随、中英文。
+- 对话区重做（2026-12-27，当前）：`RunExecution` 组件 + `latestRun` 状态字段；Milo 命名；默认折叠、展开为单竖线 + worker 横线分支；状态点；目标/执行过程/总结；版本卡内嵌对话框；移除旧 Working Process/worker lane/串行标签/全屏页/聊天区工作流入口；`worker_tool` 展示实际工具调用；中英文工具标签。真实 v8 run 与临时新应用 live run 验证通过（运行中橙色点、成功后折叠、版本卡、预览、工作流 Milo 节点）；临时项目已清理。
 - 后续增强（2026-12-27）：对话图片上传。`messages.images` JSONB 保存压缩后的 data URL；构建台支持选择/粘贴/拖拽，最多 4 张；Lead 以真实多模态 messages 读取对话（最近 8 条），worker 接收最近用户消息里的图片；含图时自动切到 `deepseek-v4-flash-vision-exp`（`VISION_MODEL` 可覆盖）。已验证：图片问答、跨轮图片追问、vision worker 参考截图生成 v4；图片仅作为对话上下文，不进入生成应用源码。
 
 ## 17. 参考

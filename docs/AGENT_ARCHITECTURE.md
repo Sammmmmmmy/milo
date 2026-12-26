@@ -1,5 +1,7 @@
-# Agent 架构：Lead + 动态 Workers
+# Agent 架构：Milo（Lead）+ 动态 Workers
 
+> **命名说明（2026-12-27）**：用户界面与文档中的 `Lead` 已更名为 **Milo**；内部运行时/变量/数据库事件仍使用 `lead` / `lead_tool` 命名。下文历史调研中的 `Lead` 指同一个固定编排角色。
+>
 > 状态：Draft for review（调研后修订版）  
 > 运行时决定：**Vercel AI SDK 7（ToolLoopAgent）**，已确认  
 > 日期：2026-12-26  
@@ -179,12 +181,12 @@ Lead 的任务复杂度判断、worker 数量和角色命名都是模型决策�
 
 ### 4.8 UI 对齐 Atoms（但 roster 是动态的）
 
-- Chat 中显示 **Lead** 和每个被创建的 worker；身份标签为“Lead”和生成出来的 `role_title`，没有固定 Group Members。
-- Lead 的发言包含任务简报/worker 创建记录；worker 发言有 Working Process/活动卡片（可展开步骤和工具调用）。
-- 成功的 `write_app` 产生 Version card；支持 Preview、版本历史、回滚、发布。
-- 右侧仍是 Preview / Code / Data / Versions。
+- 当前 UI（2026-12-27 重做）：对话区显示 **Milo** 和每个被创建的 worker；最新一轮由用户消息、可折叠的「查看/收起执行过程」、Milo 白底对话框（内嵌版本卡）组成。默认折叠；展开后左侧一根竖线，Milo 的实际工具动作 + 每个 worker 一根横线（对齐状态点）与缩进分支。worker 只用文字展示目标、执行过程（实际工具调用）、总结；状态为名字后的红/橙/绿点；不使用 worker 卡片、tabs、capability 列表或「串行」文字。
+- 结果以现有版本卡内嵌在 Milo 对话框内；只显示该 run 的最高版本；支持 Preview、版本历史、回滚、发布。
+- 右侧仍是 Preview / Code / Data / Versions / Workflow；工作流画布仍按 Milo → worker 1 → worker 2 串行链展示。
+- 历史设计（已被当前 UI 取代）：早期 Chat 中显示 Lead 和每个 worker 的身份标签，worker 发言带 Working Process/活动卡片（步骤、工具调用），聊天区拆分 Lead 编排 + worker lane。
 - P0 不做 Plan card 的 Approve/Decline、Queue、@mention、Team Mode 开关、模型选择；这些是 P1。**没有固定角色名单**，因此 @mention 固定职业也没意义；未来可以做对动态 worker 的引用。
-- 这是对 Atoms Team Mode 的有意改写：保留“Lead 协调、任务简报、活动卡片、版本卡片、Working Process”的交互语义，把固定专家名单改成运行时 worker roster。
+- 这是对 Atoms Team Mode 的有意改写：保留“Lead 协调、任务简报、版本卡片、执行过程”的交互语义，把固定专家名单改成运行时 worker roster；用户可见名称为 Milo。
 
 ### 4.9 与平台功能的衔接
 

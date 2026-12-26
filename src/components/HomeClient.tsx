@@ -70,7 +70,7 @@ export default function HomeClient({ projects }: { projects: ProjectSummary[] })
           <div className="flex items-center gap-2">
             <div className="hidden items-center gap-2 text-xs text-slate-500 sm:flex">
               <span className="rounded-full bg-white px-3 py-1 ring-1 ring-slate-200">
-                {t("Dynamic Lead + workers")}
+                {t("Dynamic Milo + workers")}
               </span>
               <span className="rounded-full bg-white px-3 py-1 ring-1 ring-slate-200">
                 {t("Real Postgres")}
@@ -86,7 +86,7 @@ export default function HomeClient({ projects }: { projects: ProjectSummary[] })
           <div className="relative max-w-2xl">
             <div className="mb-4 inline-flex items-center gap-2 rounded-full bg-indigo-50 px-3 py-1 text-xs font-semibold text-indigo-700">
               <span className="h-1.5 w-1.5 rounded-full bg-indigo-500" />
-              {t("Describe it. A Lead agent decides who builds it.")}
+              {t("Describe it. A Milo agent decides who builds it.")}
             </div>
             <h1 className="text-3xl font-bold tracking-tight text-slate-950 sm:text-5xl">
               {t("Turn an idea into a")}{" "}
@@ -213,7 +213,7 @@ export default function HomeClient({ projects }: { projects: ProjectSummary[] })
         </section>
 
         <footer className="border-t border-slate-200 pt-5 text-xs text-slate-400">
-          {t("Molecule · dynamic Lead + worker agents · Vercel AI SDK · DeepSeek · Postgres")}
+          {t("Molecule · dynamic Milo + worker agents · Vercel AI SDK · DeepSeek · Postgres")}
         </footer>
       </div>
     </main>

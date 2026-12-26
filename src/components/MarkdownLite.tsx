@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
 
-function renderInline(text: string): ReactNode[] {
+function renderInline(text: string, compact = false): ReactNode[] {
   const parts = text.split(/(\*\*[^*]+\*\*|`[^`]+`)/g);
   return parts.map((part, index) => {
     if (part.startsWith("**") && part.endsWith("**") && part.length > 4) {
@@ -14,7 +14,9 @@ function renderInline(text: string): ReactNode[] {
       return (
         <code
           key={index}
-          className="rounded bg-slate-100 px-1 py-0.5 font-mono text-[11px] text-slate-700"
+          className={`rounded bg-slate-100 px-1 py-0.5 font-mono ${
+            compact ? "text-[9.5px]" : "text-[11px]"
+          } text-slate-700`}
         >
           {part.slice(1, -1)}
         </code>
@@ -33,7 +35,13 @@ function isBlockStart(line: string): boolean {
   );
 }
 
-export default function MarkdownLite({ text }: { text: string }) {
+export default function MarkdownLite({
+  text,
+  compact = false,
+}: {
+  text: string;
+  compact?: boolean;
+}) {
   const lines = text.replace(/\r\n/g, "\n").split("\n");
   const blocks: ReactNode[] = [];
   let index = 0;
@@ -69,22 +77,22 @@ export default function MarkdownLite({ text }: { text: string }) {
     const heading = /^(#{1,3})\s+(.*)$/.exec(line);
     if (heading) {
       const level = heading[1].length;
-      const content = renderInline(heading[2]);
+      const content = renderInline(heading[2], compact);
       if (level === 1) {
         blocks.push(
-          <h3 key={`h-${key++}`} className="text-base font-bold text-slate-900">
+          <h3 key={`h-${key++}`} className={`${compact ? "text-[12px]" : "text-base"} font-bold text-slate-900`}>
             {content}
           </h3>,
         );
       } else if (level === 2) {
         blocks.push(
-          <h4 key={`h-${key++}`} className="text-sm font-bold text-slate-900">
+          <h4 key={`h-${key++}`} className={`${compact ? "text-[11.5px]" : "text-sm"} font-bold text-slate-900`}>
             {content}
           </h4>,
         );
       } else {
         blocks.push(
-          <h5 key={`h-${key++}`} className="text-[13px] font-semibold text-slate-800">
+          <h5 key={`h-${key++}`} className={`${compact ? "text-[11px]" : "text-[13px]"} font-semibold text-slate-800`}>
             {content}
           </h5>,
         );
@@ -100,9 +108,9 @@ export default function MarkdownLite({ text }: { text: string }) {
         index += 1;
       }
       blocks.push(
-        <ul key={`ul-${key++}`} className="list-disc space-y-1 pl-5">
+        <ul key={`ul-${key++}`} className={`list-disc ${compact ? "space-y-0.5 pl-4" : "space-y-1 pl-5"}`}>
           {items.map((item, itemIndex) => (
-            <li key={itemIndex}>{renderInline(item)}</li>
+            <li key={itemIndex}>{renderInline(item, compact)}</li>
           ))}
         </ul>,
       );
@@ -116,9 +124,9 @@ export default function MarkdownLite({ text }: { text: string }) {
         index += 1;
       }
       blocks.push(
-        <ol key={`ol-${key++}`} className="list-decimal space-y-1 pl-5">
+        <ol key={`ol-${key++}`} className={`list-decimal ${compact ? "space-y-0.5 pl-4" : "space-y-1 pl-5"}`}>
           {items.map((item, itemIndex) => (
-            <li key={itemIndex}>{renderInline(item)}</li>
+            <li key={itemIndex}>{renderInline(item, compact)}</li>
           ))}
         </ol>,
       );
@@ -131,11 +139,21 @@ export default function MarkdownLite({ text }: { text: string }) {
       index += 1;
     }
     blocks.push(
-      <p key={`p-${key++}`} className="leading-6">
+      <p key={`p-${key++}`} className={compact ? "leading-[1.65]" : "leading-6"}>
         {renderInline(paragraph.join(" "))}
       </p>,
     );
   }
 
-  return <div className="space-y-2 text-sm text-slate-700">{blocks}</div>;
+  return (
+    <div
+      className={
+        compact
+          ? "space-y-1.5 text-[10.5px] leading-[1.65] text-slate-600"
+          : "space-y-2 text-sm text-slate-700"
+      }
+    >
+      {blocks}
+    </div>
+  );
 }

@@ -15,6 +15,7 @@ import type {
   Project,
   ProjectState,
   ProjectSummary,
+  Run,
   SchemaSnapshot,
   Version,
   WorkerSpec,
@@ -117,6 +118,19 @@ function mapTask(row: Record<string, unknown>): AgentTask {
     usage: row.usage ?? null,
     createdAt: toIso(row.createdAt),
     finishedAt: row.finishedAt == null ? null : toIso(row.finishedAt),
+  };
+}
+
+function mapRun(row: Record<string, unknown>): Run {
+  return {
+    id: String(row.id),
+    projectId: String(row.projectId),
+    status: String(row.status),
+    inputMessageId: row.inputMessageId == null ? null : String(row.inputMessageId),
+    startedAt: toIso(row.startedAt),
+    finishedAt: row.finishedAt == null ? null : toIso(row.finishedAt),
+    usage: row.usage ?? null,
+    error: row.error == null ? null : String(row.error),
   };
 }
 
@@ -236,11 +250,14 @@ export async function getProjectState(projectId: string): Promise<ProjectState |
     getProjectVersions(projectId),
   ]);
 
-  const runRows = await dbQuery<{ id: string }>(
-    `select id from agent_runs where project_id = $1 order by started_at desc limit 1`,
+  const runRows = await dbQuery<Record<string, unknown>>(
+    `select id, project_id as "projectId", status, input_message_id as "inputMessageId",
+            started_at as "startedAt", finished_at as "finishedAt", usage, error
+     from agent_runs where project_id = $1 order by started_at desc limit 1`,
     [projectId],
   );
-  const latestRunId = runRows[0]?.id ?? null;
+  const latestRun = runRows[0] ? mapRun(runRows[0]) : null;
+  const latestRunId = latestRun?.id ?? null;
   let tasks: AgentTask[] = [];
   let events: AgentEvent[] = [];
   if (latestRunId) {
@@ -261,7 +278,7 @@ export async function getProjectState(projectId: string): Promise<ProjectState |
     events = eventRows.map(mapEvent);
   }
 
-  return { project, messages, versions, tasks, events, latestRunId };
+  return { project, messages, versions, tasks, events, latestRunId, latestRun };
 }
 
 export async function getProjectWorkflow(

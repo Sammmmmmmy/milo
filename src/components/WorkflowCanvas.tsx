@@ -138,7 +138,7 @@ function LeadNode({ data, selected }: NodeProps) {
           L
         </div>
         <div className="min-w-0 flex-1">
-          <span className="text-sm font-bold text-slate-900">{t("Lead")}</span>
+          <span className="text-sm font-bold text-slate-900">{t("Milo")}</span>
         </div>
         <StatusPill status={run.status} />
       </div>
@@ -716,7 +716,7 @@ export default function WorkflowCanvas({ projectId }: { projectId: string }) {
                 L
               </div>
               <div className="min-w-0 flex-1">
-                <div className="text-xs font-bold text-slate-900">{t("Lead")}</div>
+                <div className="text-xs font-bold text-slate-900">{t("Milo")}</div>
                 <div className="text-[9px] text-slate-400">{t("Node details")}</div>
               </div>
               <StatusPill status={selectedRun.status} />
@@ -764,7 +764,7 @@ export default function WorkflowCanvas({ projectId }: { projectId: string }) {
               </div>
               <div className="mt-4 border-t border-slate-100 pt-3">
                 <div className="text-[9px] font-bold uppercase tracking-[0.12em] text-slate-400">
-                  {t("Lead's final reply")}
+                  {t("Milo's final reply")}
                 </div>
                 <div className="mt-1.5">
                   {finalReply ? (
@@ -772,7 +772,7 @@ export default function WorkflowCanvas({ projectId }: { projectId: string }) {
                   ) : (
                     <p className="text-[10px] text-slate-400">
                       {selectedRun.status === "running"
-                        ? t("Waiting for the Lead to reply…")
+                        ? t("Waiting for Milo to reply…")
                         : t("No final reply.")}
                     </p>
                   )}
@@ -877,7 +877,7 @@ export default function WorkflowCanvas({ projectId }: { projectId: string }) {
                   ) : (
                     <p className="text-[10px] text-slate-400">
                       {inspectedWorker.status === "running"
-                        ? t("Waiting for the Lead to reply…")
+                        ? t("Waiting for Milo to reply…")
                         : inspectedWorker.status === "running"
                           ? t("Waiting for the worker…")
                           : t("No summary yet.")}

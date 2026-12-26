@@ -121,6 +121,7 @@ export type ProjectState = {
   tasks: AgentTask[];
   events: AgentEvent[];
   latestRunId: string | null;
+  latestRun: Run | null;
 };
 
 export type WorkflowRun = {

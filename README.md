@@ -1,27 +1,23 @@
 # Molecule — Atoms-style App Builder
 
-> 用自然语言描述一个应用，Lead Agent 在运行时创建 worker，生成可交互、带真实 Postgres 数据的单文件 Web App，并提供版本历史、回滚和公开链接。无登录、无 AI 自检。
+> 用自然语言描述一个应用，**Milo**（运行时内部角色 `Lead`）在运行时创建 worker，生成可交互、带真实 Postgres 数据的单文件 Web App，并提供版本历史、回滚和公开链接。无登录、无 AI 自检。
 
-**Status**: P0 本地实现完成并通过端到端验证；待部署到 Railway + Postgres（当前本地预览：`http://localhost:3000`）。部署方式见 [Deploy](#deploy)。
+**Status**: P0 本地实现完成并通过端到端验证；对话区重做（Milo 命名、折叠执行过程、worker 分支、状态点、版本卡内嵌对话框）已实现并完成真实 run 验证；待部署到 Railway + Postgres（当前本地预览：`http://localhost:3000`）。部署方式见 [Deploy](#deploy)。
 
-![Molecule builder](spikes/screenshots/final-builder-polish-zh.png)
+![Milo chat with collapsible execution and version card](spikes/screenshots/final-builder-milo-zh.png)
+
+![Milo execution tree with worker branches](spikes/screenshots/final-builder-milo-expanded-zh.png)
+
+![Workflow canvas with Milo and two workers](spikes/screenshots/final-workflow-milo-zh.png)
 
 ![Published Team Polls app (v6, Chinese)](spikes/screenshots/final-public-v6-zh.png)
-
-![Custom run selector](spikes/screenshots/final-canvas-dropdown-zh.png)
-
-![Image upload in chat](spikes/screenshots/final-image-upload-zh.png)
-
-![Dynamic workflow canvas tab with two workers](spikes/screenshots/final-workflow-canvas-multi-zh.png)
-
-![Atoms-style code viewer](spikes/screenshots/final-code-zh.png)
 
 ---
 
 ## 功能
 
-- **对话生成应用**：用户描述需求 → Lead 决定任务 → 运行时创建 worker。
-- **动态 worker roster**：worker 的 role、objective、instructions、capabilities 由 Lead 生成，不写死固定角色；UI 显示当前 run 的动态 roster。
+- **对话生成应用**：用户描述需求 → Milo 决定任务 → 运行时创建 worker。
+- **动态 worker roster**：worker 的 role、objective、instructions、capabilities 由 Milo 生成，不写死固定角色；UI 显示当前 run 的动态 roster。
 - **单文件应用**：生成物是一个自包含 HTML 文件，CSS/JS 内联，无外部资源/CDN。
 - **真实数据持久化**：每个应用拥有独立 Postgres schema（`app_<projectId>`）；生成应用通过 `window.Molecule.db` 读写自己的数据。
 - **版本历史**：每次成功 `write_app` 创建一个版本；可查看、恢复（回滚代码）、发布当前版本。
@@ -31,12 +27,13 @@
 - **运行时隔离**：生成应用运行在 `sandbox="allow-scripts"` iframe 中，没有 same-origin、cookies、localStorage、任意网络请求；数据只能通过注入 SDK 的 postMessage 桥访问。
 - **确定性校验**：`write_app` 用 `parse5` + `acorn` 检查 HTML 结构、JS 语法、禁用 API、外链资源和 SDK 使用；不包含 AI QA。
 - **每浏览器匿名 ID**：宿主给每个浏览器一个随机 `visitorId`（存在宿主页面的 localStorage），可用于“每浏览器一票”等场景；它不是登录或鉴权。
-- **多 worker 聊天展示**：聊天消息区保持“用户 ↔ Lead”，worker 不刷屏；Working Process 拆成 **Lead 编排**（spawn/工具调用）和 **Worker 任务 lane**（每个 worker 独立卡片：角色、状态、capabilities、工具调用、版本/artifact、可折叠总结）。2 个及以上 worker 时总结默认折叠，只有 1 个 worker 时自动展开；最多 3 个 worker。工作流画布按 **Lead → worker 1 → worker 2** 的串行链展示（边标「创建」/「串行」）；不做并行调度。
-- **细节打磨**：roster 去掉「智能体」标签，改为单行平铺 + 横向滑动；原生 `<select>` 换成自定义 run 菜单；「公开链接 / 发布 / 刷新」统一为图标按钮；移除“拖拽平移… / 点击节点查看详情 / 运行时动态生成 / 固定编排者 / Lead / Worker 说明”等冗余文案；Worker 总结使用自定义折叠箭头。
-- **统一视觉配色**：平台主色统一为 indigo（用户气泡、Lead、主按钮、版本卡、选中态）；卡片采用白色/浅灰底；emerald 仅用于成功状态的小圆点/小徽标（Worker ✓、已发布），amber 仅用于未发布/非当前，red 仅用于错误。生成应用 v5 的主按钮与强调色也改为 indigo 系列，与平台主色一致。
-- **对话图片上传（多模态）**：构建台输入框左下角「图片」按钮，支持选择、粘贴、拖拽 PNG/JPG/WebP/GIF，最多 4 张；大图会先在浏览器压缩到最长边 1600px 的 JPEG。图片随消息存进 `messages.images`、显示在对话里；含图对话自动切换到 `deepseek-v4-flash-vision-exp`，Lead 和 worker 都能看图；后续纯文字追问仍可引用最近的图片。图片是对话输入，不会成为应用的独立素材，也不是 AI 生图/素材库功能。
-- **中英文切换**：首页/构建台右上角可切换 `中文` / `EN`；通过 cookie 记忆，优先跟随浏览器 `Accept-Language`，服务端初始渲染不闪烁。界面、Working Process、版本区、Data 区均已翻译；新生成的应用文案与 Lead 回复跟随当前语言（旧应用内容不会自动翻译）。
-- **动态工作流（构建台「工作流」Tab + 无限画布）**：构建台右侧标签栏新增「工作流」，点开是 React Flow 无限画布：**Lead 节点 + 运行时生成的 worker 任务节点**，支持拖拽/平移/缩放/小地图/缩放控制；点击节点打开详情面板（objective、tools、summary、artifact、最终回复）。工具栏可切换 run、自动跟随最新运行、2s 轮询实时刷新。数据来自 `agent_runs` / `agent_tasks` / `agent_events` / `artifacts`，不改变 Agent 运行时。
+- **对话区（Milo）**：最新一轮对话按“用户消息 → Milo 回复”组织；Milo 名字下方是可折叠的 **查看/收起执行过程**，右侧只显示状态点和耗时；默认折叠，只展示 Milo 对话框与内嵌的版本卡。展开后左侧一根竖线，按执行顺序展示 Milo 的实际工具动作（读取项目状态、创建 worker 等）和缩进的 worker 分支（每个 worker 一根横线，对齐状态点）。worker 用文字展示「目标 → 执行过程（实际工具调用）→ 总结」；状态是名字后的红/橙/绿点；不展示 worker 卡片、tabs、capability 或工具列表；最多 3 个 worker，运行时串行。
+- **结果预览**：最新 run 创建的版本以现有版本卡展示在 Milo 对话框内（版本号、真实版本摘要、字节数、预览）；只展示该 run 的最高版本，不展示 v7 → v8 之类的中间链；点击预览切到右侧预览面板。
+- **细节打磨**：roster 去掉「智能体」标签，改为单行平铺 + 横向滑动；原生 `<select>` 换成自定义 run 菜单；「公开链接 / 发布 / 刷新」统一图标按钮；对话区移除旧 Working Process、worker lane/卡片、串行标签、全屏工作流页和聊天区工作流入口；展开/收起用裸箭头 icon，工具用扳手 icon（无边框/底色），Milo 动作是普通文本行；worker 总结与版本摘要使用紧凑 Markdown 字号。
+- **统一视觉配色**：平台主色 indigo（用户气泡、Milo、主按钮、版本卡、选中态）；卡片白/浅灰底；emerald/amber/red 只用于状态点（成功/运行中/失败）；生成应用 v5 主按钮与强调色改为 indigo。
+- **对话图片上传（多模态）**：构建台输入框左下角「图片」按钮，支持选择、粘贴、拖拽 PNG/JPG/WebP/GIF，最多 4 张；大图会先在浏览器压缩到最长边 1600px 的 JPEG。图片随消息存进 `messages.images`、显示在对话里；含图对话自动切换到 `deepseek-v4-flash-vision-exp`，Milo 和 worker 都能看图；后续纯文字追问仍可引用最近的图片。图片是对话输入，不会成为应用的独立素材，也不是 AI 生图/素材库功能。
+- **中英文切换**：首页/构建台右上角可切换 `中文` / `EN`；通过 cookie 记忆，优先跟随浏览器 `Accept-Language`，服务端初始渲染不闪烁。界面、执行过程、版本区、Data 区均已翻译；新生成的应用文案与 Milo 回复跟随当前语言（旧应用内容不会自动翻译）。
+- **动态工作流（构建台「工作流」Tab + 无限画布）**：构建台右侧标签栏新增「工作流」，点开是 React Flow 无限画布：**Milo 节点 + 运行时生成的 worker 任务节点**，支持拖拽/平移/缩放/小地图/缩放控制；点击节点打开详情面板（objective、tools、summary、artifact、最终回复）。工具栏可切换 run、自动跟随最新运行、2s 轮询实时刷新。数据来自 `agent_runs` / `agent_tasks` / `agent_events` / `artifacts`，不改变 Agent 运行时。
 - **Atoms 风格 Code 视图**：`app/` 文件夹 + 文件标签 + 行号 + 语法高亮（highlight.js）+ 复制/下载/下载单文件应用。当前生成物是单文件 HTML，因此 `app/styles.css`、`app/app.js`、`app/schema.json`、`app/README.md` 是**虚拟拆分视图**；`app/index.html` 是唯一构建产物。内联 SVG 仍保留在 `index.html` 中，Code 视图不单独展示 `assets/` 文件夹（源码里没有独立素材目录）。界面会明确标注“单文件应用 · 虚拟视图”。
 
 ---
@@ -48,7 +45,7 @@
 | 框架 | Next.js 16.5.3 App Router、React 19.3.1、TypeScript |
 | 样式 | Tailwind CSS 4.3.3 |
 | Agent 运行时 | Vercel AI SDK 7.1.20 `ToolLoopAgent` + `@ai-sdk/deepseek` 3.0.105 |
-| 模型 | DeepSeek `deepseek-v4-pro`（Lead / 写代码 worker）、`deepseek-v4-flash`（可选 fast worker）、`deepseek-v4-flash-vision-exp`（含图片对话自动切换） |
+| 模型 | DeepSeek `deepseek-v4-pro`（Milo / 写代码 worker）、`deepseek-v4-flash`（可选 fast worker）、`deepseek-v4-flash-vision-exp`（含图片对话自动切换） |
 | 数据库 | Postgres（本地 Docker；部署 Railway Postgres 或 Neon） |
 | 校验 | `parse5`、`acorn`、`acorn-walk`、`zod` |
 | 工作流画布 | `@xyflow/react`（React Flow） |
@@ -60,13 +57,13 @@
 
 ```
 Browser (builder + preview)
-  ├─ Chat / dynamic roster / Working Process
+  ├─ Chat / dynamic roster / execution tree
   ├─ Preview iframe (sandbox="allow-scripts", srcdoc)
   │     └─ window.Molecule.db ── postMessage ──► parent page ── fetch ──► /api/apps/[id]/data
   └─ Public page /p/[id] (published version, same SDK bridge)
         │
 Next.js (Vercel AI SDK ToolLoopAgent)
-  ├─ Lead (only fixed agent): read_project_state / read_artifact / spawn_worker
+  ├─ Milo (runtime role Lead; only fixed agent): read_project_state / read_artifact / spawn_worker
   ├─ Worker (fresh ToolLoopAgent per task):
   │     read: read_project_state / read_artifact
   │     artifact: save_artifact
@@ -89,10 +86,10 @@ Postgres
 ### 数据流（一次生成）
 
 1. `POST /api/projects/[id]/chat` 创建 user message + `agent_runs`，返回 SSE。
-2. Lead 读取项目状态/历史，生成 `WorkerSpec`，调用 `spawn_worker`。
+2. Milo 读取项目状态/历史，生成 `WorkerSpec`，调用 `spawn_worker`。
 3. 运行时创建 task、生成新的 `ToolLoopAgent`，只授予 capabilities 对应的工具；事件写入 `agent_events` 并实时 SSE。
 4. worker 调 `commit_schema`（如需）与 `write_app`；`write_app` 校验通过后创建 `versions` 行，`current_version_id` 指向它。
-5. Lead 汇总，写入 assistant message；SSE 结束；UI 刷新状态、版本与预览。
+5. Milo 汇总，写入 assistant message；SSE 结束；UI 刷新状态、版本与预览。
 6. 用户点击 Publish 后，`published_version_id` 指向当前版本，`/p/<id>` 可公开访问。
 7. 回滚只修改 `current_version_id`，不回滚 schema/数据；再 Publish 才更新公开版本。
 
@@ -138,6 +135,9 @@ pnpm build && pnpm start
 
 ## 验证记录（本地）
 
+> 以下为历史与当前验证记录；旧记录中的 `Lead` 是 Milo 的内部角色名，`Working Process` / worker lane 是旧版对话 UI，已被当前执行过程 UI 取代。
+
+- **对话区重做（2026-12-27，当前）**：Milo 命名；默认折叠 `查看执行过程`，展开为 `收起执行过程`；左侧单竖线 + 每个 worker 一根横线，横线与名字后的状态点对齐；状态点绿/橙/红；worker 分支只展示目标、执行过程（实际工具调用，如写入应用）、总结；版本 v8 现有版本卡内嵌在 Milo 对话框内；移除旧 Working Process、worker 卡片、`1/2` 序号、`串行` 文案、聊天区工作流入口；真实 v8 run 与一次临时新应用 live run 验证（运行中橙色点、成功后折叠、版本卡、预览、工作流 Milo 节点、中英文）；临时项目已清理。
 - 生成：Lead → 动态 worker `Poll App Builder` → `commit_schema`（polls / options / votes）→ `write_app`；产出单文件 app。
 - 迭代：`Update the app: header gradient + emerald buttons` → 版本 2；schema 不变。
 - 数据：浏览器 A 创建 poll、浏览器 B 与 A 各投一票；两票写入 `votes`，`options.vote_count` 原子递增；同一浏览器刷新后显示已投票。
@@ -200,18 +200,21 @@ src/
     api/projects/...             项目、chat SSE、发布、回滚
     api/apps/[id]/data/route.ts  Data API
   components/
-    BuilderClient.tsx            构建台：chat / roster / Working Process / 预览 / 版本
+    BuilderClient.tsx            构建台：chat / roster / 执行过程 / 预览 / 版本
+    RunExecution.tsx             Milo 回复：折叠执行过程、worker 分支、状态点、版本卡
+    WorkflowCanvas.tsx           工作流 Tab：React Flow 画布
     HomeClient.tsx
     AppFrame.tsx                 sandbox iframe + SDK postMessage 桥
     MarkdownLite.tsx
   lib/
-    agent/runtime.ts             Lead + worker runtime、tools、prompts
+    agent/runtime.ts             Milo（内部 Lead）+ worker runtime、tools、prompts
     agent/event-sink.ts          SSE + agent_events 持久化
     db.ts / repo.ts              Postgres 连接、平台表、数据访问
     schema.ts                    只增 schema 校验/DDL
     app-validation.ts            parse5 + acorn 校验
     data-api.ts                  参数化 Data API
     sdk-script.ts                window.Molecule SDK 注入
+    tool-labels.ts               工具名 → 中英文展示文案
     types.ts
 scripts/                         spike / 验证脚本
 spikes/                          spike 产物与截图
@@ -232,13 +235,15 @@ docs/                            技术方案与 Agent 架构
 - **单实例/串行**：每个项目用进程内锁串行化 worker；单机演示足够；多实例部署需要换成 DB advisory lock。
 - **写锁与多标签页**：同一项目同时发起多个 run 的行为未做互斥；P0 假定单用户。
 - **成本**：用量记录在 `agent_runs.usage` / `agent_tasks.usage`；未做成本上限/配额 UI；一次生成约 60k tokens，一次编辑约 30k tokens（观测值）。
-- **运行时限制**：单次 run 有 step/worker 上限（Lead 6 steps、worker 10 steps、最多 3 workers、每个 run 300s 目标）；复杂需求可能需要多轮对话。
+- **运行时限制**：单次 run 有 step/worker 上限（Milo 6 steps、worker 10 steps、最多 3 workers、每个 run 300s 目标）；复杂需求可能需要多轮对话。
 - **无登录/无所有权**：任何知道 `/projects/<id>` 的人都可以编辑/发布；这是“无登录 + 单用户 Demo”的取舍。
 - **生成应用功能**：不支持任意 npm、后端服务、WebSocket、外部网络；仅单文件 HTML + 平台 SDK。
 - **Code 视图是虚拟拆分**：`styles.css` / `app.js` 从 `index.html` 中提取，并非磁盘上的多文件项目；`app/index.html` 是唯一构建产物。生成物保持单文件 HTML，不升级为多文件 file bundle；Code 视图只做文件夹形式展示。
 - **内联素材不单独展示**：应用中的 SVG / 图片以内联形式存在 `index.html` 中，Code 视图不创建 `assets/` 文件夹；不能引用外部图片/CDN。现有投票应用 v6 的中文界面内含 5 个内联 SVG 装饰，但它们不是独立文件。
 - **语言**：平台 UI 支持中文/English；应用内容语言在生成/编辑时由当前 UI 语言决定，已有版本不会自动重写。
-- **多 worker 仍为串行**：运行时单写者锁保证 worker 依次执行（最多 3 个）；聊天区 lane 按任务分组展示，画布用串行链表示真实执行顺序，不表示并行。
+- **多 worker 仍为串行**：运行时单写者锁保证 worker 依次执行（最多 3 个）；对话区用缩进分支和状态点表达顺序，不显示「串行」文字；工作流画布仍用串行链和「创建」/「串行」边，不表示并行。
+- **对话区只展示最新一轮执行过程**：聊天区只保留消息历史，最新 run 的 tasks/events 用于执行过程；更早 run 的完整任务/工具/最终回复在「工作流」Tab 回放；刷新后不保留旧版展开状态。
+- **错误处理**：工具校验错误回传给模型修复；worker 失败后该分支显示红色状态点与真实错误；整个 run 失败时显示红色状态点和错误文本。没有重试/取消按钮，失败后需要重新发送；`worker_tool` 事件只持久化工具名，不单独记录每次工具调用失败，因此执行过程不展示工具级重试细节。
 - **工作流为只读回放**：画布 Tab 读取已持久化的 run/task/event/artifact；不提供重跑、取消、编辑或跨项目聚合；每 2 秒轮询（不是 SSE），最多展示最近 20 次 run；模型名未单独持久化，展示的是已记录的工具/事件/usage。
 - **工作流没有单独鉴权**：任何能打开该项目构建台的人都能通过「工作流」Tab 看到 run 历史；`GET /api/projects/[id]/workflow` 与项目其他 API 同级，无登录保护。
 - **画布节点只读**：节点可拖动调整位置（仅前端视图，不持久化），不能连线或编辑；刷新/切换 run 后位置会重置为自动布局。

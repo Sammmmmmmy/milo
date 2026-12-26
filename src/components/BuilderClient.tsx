@@ -1,14 +1,16 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import AppFrame from "./AppFrame";
 import CodeViewer from "./CodeViewer";
 import LanguageToggle from "./LanguageToggle";
 import MarkdownLite from "./MarkdownLite";
 import { useLanguage } from "./LanguageProvider";
+import RunExecution, { type UiEvent, type UiTask } from "./RunExecution";
 import WorkflowCanvas from "./WorkflowCanvas";
 import { formatDateTime } from "@/lib/i18n";
+import { toolLabelKey } from "@/lib/tool-labels";
 import type {
   AgentEvent,
   AgentTask,
@@ -16,37 +18,11 @@ import type {
   MessageImage,
   Project,
   ProjectState,
+  Run,
   Version,
 } from "@/lib/types";
 
 type Tab = "preview" | "code" | "data" | "versions" | "workflow";
-
-type UiTask = {
-  id: string;
-  roleTitle: string;
-  capabilities: string[];
-  status: string;
-  taskIndex: number;
-  summary: string | null;
-  error: string | null;
-};
-
-type UiEvent = {
-  key: string;
-  type: string;
-  [key: string]: unknown;
-};
-
-const VISIBLE_EVENTS = new Set([
-  "lead_tool",
-  "worker_started",
-  "worker_tool",
-  "artifact_saved",
-  "schema_committed",
-  "version_created",
-  "worker_finished",
-  "run_failed",
-]);
 
 function asString(value: unknown): string {
   return typeof value === "string" ? value : "";
@@ -61,6 +37,7 @@ function toUiTasks(tasks: AgentTask[]): UiTask[] {
       capabilities: task.capabilities,
       status: task.status,
       taskIndex: task.taskIndex,
+      objective: task.workerSpec?.objective ?? "",
       summary: result?.summary ?? null,
       error: result?.error ?? null,
     };
@@ -176,6 +153,10 @@ export default function BuilderClient({
   const [versions, setVersions] = useState<Version[]>(initialState.versions);
   const [tasks, setTasks] = useState<UiTask[]>(toUiTasks(initialState.tasks));
   const [events, setEvents] = useState<UiEvent[]>(toUiEvents(initialState.events));
+  const [runMeta, setRunMeta] = useState<Run | null>(initialState.latestRun ?? null);
+  const [processOpen, setProcessOpen] = useState(
+    initialState.latestRun?.status === "failed" || initialState.latestRun?.status === "running",
+  );
   const [selectedVersionId, setSelectedVersionId] = useState<string | null>(
     initialState.project.currentVersionId,
   );
@@ -204,7 +185,7 @@ export default function BuilderClient({
   useEffect(() => {
     const el = scrollRef.current;
     if (el) el.scrollTop = el.scrollHeight;
-  }, [messages, events]);
+  }, [messages, events, tasks]);
 
   function applyState(state: ProjectState, selectCurrent: boolean) {
     setProject(state.project);
@@ -212,6 +193,7 @@ export default function BuilderClient({
     setVersions(state.versions);
     setTasks(toUiTasks(state.tasks));
     setEvents(toUiEvents(state.events));
+    setRunMeta(state.latestRun ?? null);
     if (selectCurrent) setSelectedVersionId(state.project.currentVersionId);
   }
 
@@ -271,8 +253,19 @@ export default function BuilderClient({
     setError(null);
     setStatus(t("Starting agent run…"));
     setRunning(true);
+    setProcessOpen(true);
     setEvents([]);
     setTasks([]);
+    setRunMeta({
+      id: "live",
+      projectId,
+      status: "running",
+      inputMessageId: null,
+      startedAt: new Date().toISOString(),
+      finishedAt: null,
+      usage: null,
+      error: null,
+    });
     eventSeq.current = 0;
     setMessages((prev) => [
       ...prev,
@@ -287,6 +280,7 @@ export default function BuilderClient({
     ]);
 
     let sawVersion = false;
+    let sawFailure = false;
 
     const handleEvent = (raw: Record<string, unknown>) => {
       const type = asString(raw.type) || "event";
@@ -329,6 +323,7 @@ export default function BuilderClient({
                   : [],
                 status: "running",
                 taskIndex: prev.length,
+                objective: asString(raw.objective),
                 summary: null,
                 error: null,
               },
@@ -360,15 +355,41 @@ export default function BuilderClient({
         sawVersion = true;
         setStatus(t("Version v{n} created.", { n: String(raw.versionNumber ?? "?") }));
       } else if (type === "worker_tool") {
-        setStatus(t("Worker is calling {tool}…", { tool: t(asString(raw.toolName) || "a tool") }));
+        setStatus(t("Worker is calling {tool}…", { tool: t(toolLabelKey(asString(raw.toolName) || "a tool")) }));
       } else if (type === "lead_tool") {
-        setStatus(t("Lead is using {tool}…", { tool: t(asString(raw.toolName) || "a tool") }));
+        setStatus(t("Milo is using {tool}…", { tool: t(toolLabelKey(asString(raw.toolName) || "a tool")) }));
       } else if (type === "lead_step") {
-        setStatus(t("Lead is planning…"));
+        setStatus(t("Milo is planning…"));
       } else if (type === "run_failed") {
-        setError(asString(raw.error) || t("The agent run failed."));
+        const message = asString(raw.error) || t("The agent run failed.");
+        sawFailure = true;
+        setError(message);
+        setRunMeta((previous) => ({
+          ...(previous ?? {
+            id: "live",
+            projectId,
+            status: "failed",
+            inputMessageId: null,
+            startedAt: new Date().toISOString(),
+            finishedAt: null,
+            usage: null,
+            error: null,
+          }),
+          status: "failed",
+          error: message,
+          finishedAt: new Date().toISOString(),
+        }));
         setStatus("");
       } else if (type === "run_finished") {
+        setRunMeta((previous) =>
+          previous
+            ? {
+                ...previous,
+                status: "succeeded",
+                finishedAt: previous.finishedAt ?? new Date().toISOString(),
+              }
+            : previous,
+        );
         setStatus(t("Run complete."));
       }
 
@@ -389,7 +410,19 @@ export default function BuilderClient({
       await refreshState(true);
       if (sawVersion) setTab("preview");
     } catch (err) {
-      setError(err instanceof Error ? err.message : t("Something went wrong"));
+      const message = err instanceof Error ? err.message : t("Something went wrong");
+      sawFailure = true;
+      setError(message);
+      setRunMeta((previous) =>
+        previous
+          ? {
+              ...previous,
+              status: "failed",
+              error: message,
+              finishedAt: previous.finishedAt ?? new Date().toISOString(),
+            }
+          : previous,
+      );
       try {
         await refreshState(true);
       } catch {
@@ -398,6 +431,7 @@ export default function BuilderClient({
     } finally {
       setRunning(false);
       setStatus("");
+      setProcessOpen(sawFailure);
     }
   }
 
@@ -462,146 +496,67 @@ export default function BuilderClient({
     }
   }
 
-  const visibleEvents = events.filter((event) => VISIBLE_EVENTS.has(event.type));
 
-  function renderEvent(event: UiEvent) {
-    const taskId = asString(event.taskId);
-    const task = tasks.find((candidate) => candidate.id === taskId);
-    const roleTitle = asString(event.roleTitle) || task?.roleTitle || t("Worker");
-
-    switch (event.type) {
-      case "lead_tool":
-        return (
-          <div key={event.key} className="flex items-center gap-2 px-1 text-[11px] text-slate-400">
-            <span className="h-1 w-1 rounded-full bg-slate-300" />
-            {t("Lead →")}{" "}
-            <span className="font-mono text-slate-500">{t(asString(event.toolName))}</span>
-          </div>
-        );
-      case "worker_started":
-        return (
-          <div key={event.key} className="rounded-xl border border-slate-200 bg-white p-3 shadow-sm">
-            <div className="flex items-center gap-2">
-              <span className="grid h-5 w-5 place-items-center rounded-md bg-indigo-50 text-[10px] font-bold text-indigo-600">
-                W
-              </span>
-              <span className="text-xs font-semibold text-slate-800">
-                {t("Spawned worker")} · {roleTitle}
-              </span>
-            </div>
-            <div className="mt-2 flex flex-wrap gap-1">
-              {(Array.isArray(event.capabilities) ? event.capabilities : []).map((capability) => (
-                <span
-                  key={String(capability)}
-                  className="rounded-full bg-slate-100 px-2 py-0.5 text-[10px] font-medium text-slate-500"
-                >
-                  {t(String(capability))}
-                </span>
-              ))}
-            </div>
-          </div>
-        );
-      case "worker_tool":
-        return (
-          <div key={event.key} className="flex items-center gap-2 px-1 text-[11px] text-slate-400">
-            <span className="h-1 w-1 rounded-full bg-slate-300" />
-            {roleTitle} →{" "}
-            <span className="font-mono text-slate-500">{t(asString(event.toolName))}</span>
-          </div>
-        );
-      case "artifact_saved":
-        return (
-          <div key={event.key} className="flex items-center gap-2 px-1 text-[11px] text-slate-500">
-            <span className="text-indigo-400">◈</span>
-            {t("Artifact saved")} · {t(asString(event.kind))}
-          </div>
-        );
-      case "schema_committed":
-        return (
-          <div key={event.key} className="flex items-center gap-2 px-1 text-[11px] text-slate-500">
-            <span className="text-violet-400">▣</span>
-            {t("Schema committed · revision {rev} · {count} tables", {
-              rev: String(event.schemaRevision ?? "?"),
-              count: String(event.tableCount ?? "?"),
-            })}
-          </div>
-        );
-      case "version_created": {
-        const versionId = asString(event.versionId);
-        return (
-          <div
-            key={event.key}
-            className="rounded-xl border border-indigo-200 bg-indigo-50/60 p-3 shadow-sm"
-          >
-            <div className="flex items-center justify-between gap-2">
-              <div className="flex items-center gap-2 text-xs font-semibold text-indigo-800">
-                <span className="text-indigo-500">▤</span>
-                {t("Version v{n} created", { n: String(event.versionNumber ?? "?") })}
-              </div>
-              <button
-                type="button"
-                onClick={() => void previewVersion(versionId)}
-                className="rounded-md bg-white px-2 py-1 text-[10px] font-semibold text-indigo-700 ring-1 ring-indigo-200 transition hover:bg-indigo-100"
-              >
-                {t("Preview")}
-              </button>
-            </div>
-            {asString(event.summary) ? (
-              <p className="mt-1.5 line-clamp-3 text-[11px] leading-5 text-slate-600">
-                {asString(event.summary)}
-              </p>
-            ) : null}
-            <div className="mt-1.5 text-[10px] text-indigo-500">
-              {t("{bytes} bytes", { bytes: Number(event.bytes ?? 0).toLocaleString() })}
-            </div>
-          </div>
-        );
-      }
-      case "worker_finished":
-        return (
-          <div
-            key={event.key}
-            className={`rounded-xl border bg-white p-3 shadow-sm ${
-              event.ok === true ? "border-slate-200" : "border-red-200"
-            }`}
-          >
-            <div className="flex items-center gap-2 text-xs font-semibold">
-              <span
-                className={`grid h-5 w-5 shrink-0 place-items-center rounded-full text-[10px] ${
-                  event.ok === true
-                    ? "bg-emerald-50 text-emerald-600"
-                    : "bg-red-50 text-red-600"
-                }`}
-              >
-                {event.ok === true ? "✓" : "!"}
-              </span>
-              <span className={event.ok === true ? "text-slate-800" : "text-red-800"}>
-                {t(event.ok === true ? "Worker finished" : "Worker needs attention")} · {roleTitle}
-              </span>
-            </div>
-            {asString(event.summary) ? (
-              <div className="mt-2 max-h-40 overflow-y-auto rounded-lg bg-slate-50 p-2.5">
-                <MarkdownLite text={asString(event.summary)} />
+  function renderMessage(message: Message) {
+    if (message.role === "user") {
+      return (
+        <div key={message.id} className="flex justify-end">
+          <div className="max-w-[92%] rounded-2xl rounded-br-md bg-indigo-600 px-3.5 py-2.5 text-sm leading-6 text-white shadow-sm">
+            {message.images?.length ? (
+              <div className={`flex flex-wrap gap-2 ${message.content ? "mb-2" : ""}`}>
+                {message.images.map((image, index) => (
+                  // eslint-disable-next-line @next/next/no-img-element
+                  <img
+                    key={`${message.id}-image-${index}`}
+                    src={image.dataUrl}
+                    alt={image.name}
+                    title={image.name}
+                    className="max-h-48 max-w-full rounded-xl border border-white/25 object-contain sm:max-w-[260px]"
+                  />
+                ))}
               </div>
             ) : null}
-            {asString(event.error) ? (
-              <p className="mt-2 text-[11px] leading-5 text-red-700">{asString(event.error)}</p>
+            {message.content ? (
+              <div className="whitespace-pre-wrap break-words">{message.content}</div>
             ) : null}
           </div>
-        );
-      case "run_failed":
-        return (
-          <div
-            key={event.key}
-            className="rounded-xl border border-red-200 bg-red-50 p-3 text-[11px] leading-5 text-red-700"
-          >
-            {t("Run failed")} · {asString(event.error) || t("Unknown error")}
-          </div>
-        );
-      default:
-        return null;
+        </div>
+      );
     }
+
+    return (
+      <div key={message.id} className="flex justify-start">
+        <div className="max-w-[96%]">
+          <div className="mb-1 flex items-center gap-1.5 px-1 text-[11px] font-semibold text-slate-500">
+            <span className="h-1.5 w-1.5 rounded-full bg-indigo-500" />
+            {t("Milo")}
+          </div>
+          <div className="rounded-2xl rounded-bl-md border border-slate-200 bg-white px-3.5 py-2.5 text-sm leading-6 text-slate-700 shadow-sm">
+            <MarkdownLite text={message.content} />
+          </div>
+        </div>
+      </div>
+    );
   }
+
+  const lastUserIndex = messages.reduce(
+    (index, message, current) => (message.role === "user" ? current : index),
+    -1,
+  );
+  const latestUserMessage = lastUserIndex >= 0 ? messages[lastUserIndex] : null;
+  const messagesBeforeLatestUser =
+    lastUserIndex >= 0 ? messages.slice(0, lastUserIndex) : messages;
+  const messagesAfterLatestUser =
+    lastUserIndex >= 0 ? messages.slice(lastUserIndex + 1) : [];
+  const latestAssistantMessage =
+    [...messagesAfterLatestUser].reverse().find((message) => message.role === "assistant") ?? null;
+  const activeRunId = runMeta?.id && runMeta.id !== "live" ? runMeta.id : null;
+  const runVersion = activeRunId
+    ? [...versions]
+        .filter((version) => version.sourceRunId === activeRunId)
+        .sort((a, b) => b.number - a.number)[0] ?? null
+    : null;
+  const runError = runMeta?.status === "failed" ? runMeta.error || error || null : null;
 
   return (
     <div className="min-h-screen bg-[#f5f6fb]">
@@ -673,7 +628,7 @@ export default function BuilderClient({
             <div className="roster-scroll flex items-center gap-1.5 overflow-x-auto">
               <span className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full bg-indigo-600 px-2.5 py-1 text-[11px] font-semibold text-white">
                 <span className="h-1.5 w-1.5 rounded-full bg-white/80" />
-                {t("Lead")}
+                {t("Milo")}
               </span>
               {tasks.map((task) => (
                 <span
@@ -681,7 +636,7 @@ export default function BuilderClient({
                   title={`${task.capabilities.join(" · ")}`}
                   className={`inline-flex max-w-[190px] shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full border px-2.5 py-1 text-[11px] font-medium ${
                     task.status === "running"
-                      ? "border-indigo-200 bg-indigo-50 text-indigo-700"
+                      ? "border-amber-200 bg-amber-50 text-amber-700"
                       : task.status === "succeeded"
                         ? "border-slate-200 bg-white text-slate-700"
                         : "border-red-200 bg-red-50 text-red-700"
@@ -690,7 +645,7 @@ export default function BuilderClient({
                   <span
                     className={`h-1.5 w-1.5 shrink-0 rounded-full ${
                       task.status === "running"
-                        ? "animate-pulse bg-indigo-500"
+                        ? "animate-pulse bg-amber-500"
                         : task.status === "succeeded"
                           ? "bg-emerald-500"
                           : "bg-red-500"
@@ -706,218 +661,29 @@ export default function BuilderClient({
             {messages.length === 0 && !running ? (
               <div className="rounded-2xl border border-dashed border-slate-200 bg-slate-50/70 p-5 text-sm leading-6 text-slate-500">
                 {t(
-                  "Tell the Lead what to build. It will create the app, commit a schema, and produce a version you can preview, publish, and roll back.",
+                  "Tell Milo what to build. It will create the app, commit a schema, and produce a version you can preview, publish, and roll back.",
                 )}
               </div>
             ) : null}
 
             <div className="flex flex-col gap-3">
-              {messages.map((message) =>
-                message.role === "user" ? (
-                  <div key={message.id} className="flex justify-end">
-                    <div className="max-w-[92%] rounded-2xl rounded-br-md bg-indigo-600 px-3.5 py-2.5 text-sm leading-6 text-white shadow-sm">
-                      {message.images?.length ? (
-                        <div className={`flex flex-wrap gap-2 ${message.content ? "mb-2" : ""}`}>
-                          {message.images.map((image, index) => (
-                            // eslint-disable-next-line @next/next/no-img-element
-                            <img
-                              key={`${message.id}-image-${index}`}
-                              src={image.dataUrl}
-                              alt={image.name}
-                              title={image.name}
-                              className="max-h-48 max-w-full rounded-xl border border-white/25 object-contain sm:max-w-[260px]"
-                            />
-                          ))}
-                        </div>
-                      ) : null}
-                      {message.content ? (
-                        <div className="whitespace-pre-wrap break-words">{message.content}</div>
-                      ) : null}
-                    </div>
-                  </div>
-                ) : (
-                  <div key={message.id} className="flex justify-start">
-                    <div className="max-w-[96%]">
-                      <div className="mb-1 flex items-center gap-1.5 px-1 text-[11px] font-semibold text-slate-500">
-                        <span className="h-1.5 w-1.5 rounded-full bg-indigo-500" />
-                        {t("Lead")}
-                      </div>
-                      <div className="rounded-2xl rounded-bl-md border border-slate-200 bg-white px-3.5 py-2.5 text-sm leading-6 text-slate-700 shadow-sm">
-                        <MarkdownLite text={message.content} />
-                      </div>
-                    </div>
-                  </div>
-                ),
-              )}
+              {messagesBeforeLatestUser.map((message) => renderMessage(message))}
+              {latestUserMessage ? renderMessage(latestUserMessage) : null}
+              {latestUserMessage ? (
+                <RunExecution
+                  tasks={tasks}
+                  events={events}
+                  run={runMeta}
+                  running={running}
+                  error={runError}
+                  version={runVersion}
+                  leadContent={latestAssistantMessage?.content ?? null}
+                  onPreviewVersion={(versionId) => void previewVersion(versionId)}
+                  open={processOpen}
+                  onToggle={() => setProcessOpen((previous) => !previous)}
+                />
+              ) : null}
             </div>
-
-            {running || visibleEvents.length > 0 || tasks.length > 0 ? (
-              <div className="mt-5">
-                <div className="mb-2 flex flex-wrap items-center gap-2">
-                  <span className="text-[10px] font-bold uppercase tracking-[0.16em] text-slate-400">
-                    {t("Working Process")}
-                  </span>
-                  {running ? (
-                    <span className="inline-flex items-center gap-1 rounded-full bg-indigo-50 px-2 py-0.5 text-[10px] font-semibold text-indigo-600">
-                      <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-indigo-500" />
-                      {t("Live")}
-                    </span>
-                  ) : null}
-                  {tasks.length > 0 ? (
-                    <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[10px] font-medium text-slate-500">
-                      {tasks.length === 1
-                        ? t("1 worker")
-                        : t("{count} workers", { count: tasks.length })}
-                    </span>
-                  ) : null}
-                </div>
-
-                {(() => {
-                  const taskIds = new Set(tasks.map((task) => task.id));
-                  const leadEvents = visibleEvents.filter(
-                    (event) => !event.taskId || !taskIds.has(asString(event.taskId)),
-                  );
-                  return (
-                    <>
-                      {leadEvents.length ? (
-                        <div>
-                          <div className="mb-1.5 px-1 text-[10px] font-semibold uppercase tracking-[0.12em] text-slate-400">
-                            {t("Lead orchestration")}
-                          </div>
-                          <div className="flex flex-col gap-2">
-                            {leadEvents.map((event) => renderEvent(event))}
-                          </div>
-                        </div>
-                      ) : null}
-
-                      {tasks.length ? (
-                        <div className={leadEvents.length ? "mt-3" : undefined}>
-                          <div className="mb-1.5 flex items-center gap-2 px-1">
-                            <span className="text-[10px] font-semibold uppercase tracking-[0.12em] text-slate-400">
-                              {t("Worker tasks")}
-                            </span>
-                          </div>
-                          <div className="flex flex-col gap-2">
-                            {tasks.map((task) => {
-                              const laneEvents = visibleEvents.filter(
-                                (event) =>
-                                  event.taskId === task.id &&
-                                  event.type !== "worker_started" &&
-                                  event.type !== "worker_finished",
-                              );
-                              const statusTone =
-                                task.status === "succeeded"
-                                  ? "bg-emerald-50 text-emerald-700"
-                                  : task.status === "failed"
-                                    ? "bg-red-50 text-red-700"
-                                    : "bg-indigo-50 text-indigo-700";
-                              const statusDot =
-                                task.status === "succeeded"
-                                  ? "bg-emerald-500"
-                                  : task.status === "failed"
-                                    ? "bg-red-500"
-                                    : "animate-pulse bg-indigo-500";
-                              const statusLabel =
-                                task.status === "succeeded"
-                                  ? t("Succeeded")
-                                  : task.status === "failed"
-                                    ? t("Failed")
-                                    : t("Running");
-                              const avatar =
-                                Array.from(task.roleTitle.trim()).slice(0, 2).join("") ||
-                                "W";
-                              const waiting =
-                                task.status === "running" &&
-                                !laneEvents.length &&
-                                !task.summary &&
-                                !task.error;
-                              return (
-                                <div
-                                  key={task.id}
-                                  className={`overflow-hidden rounded-xl border bg-white shadow-sm ${
-                                    task.status === "failed"
-                                      ? "border-red-200"
-                                      : "border-slate-200"
-                                  }`}
-                                >
-                                  <div className="flex items-start gap-2.5 p-3">
-                                    <span className="grid h-7 w-7 shrink-0 place-items-center rounded-lg bg-gradient-to-br from-indigo-500 to-violet-500 text-[9px] font-black text-white">
-                                      {avatar}
-                                    </span>
-                                    <div className="min-w-0 flex-1">
-                                      <div className="flex flex-wrap items-center gap-2">
-                                        <span className="truncate text-xs font-semibold text-slate-800">
-                                          {task.roleTitle}
-                                        </span>
-                                        <span
-                                          className={`inline-flex shrink-0 items-center gap-1 rounded-full px-2 py-0.5 text-[9px] font-semibold ${statusTone}`}
-                                        >
-                                          <span
-                                            className={`h-1.5 w-1.5 rounded-full ${statusDot}`}
-                                          />
-                                          {statusLabel}
-                                        </span>
-                                        <span className="ml-auto text-[9px] text-slate-400">
-                                          {task.capabilities.map((capability) => t(capability)).join(" · ")}
-                                        </span>
-                                      </div>
-                                    </div>
-                                  </div>
-
-                                  {laneEvents.length || task.summary || task.error || waiting ? (
-                                    <div className="border-t border-slate-100 px-3 py-2.5">
-                                      {laneEvents.length ? (
-                                        <div className="flex flex-col gap-2">
-                                          {laneEvents.map((event) => renderEvent(event))}
-                                        </div>
-                                      ) : null}
-
-                                      {waiting ? (
-                                        <div className="flex items-center gap-2 py-0.5 text-[11px] text-slate-400">
-                                          <span className="h-3 w-3 animate-spin rounded-full border-2 border-indigo-200 border-t-indigo-600" />
-                                          {t("Working…")}
-                                        </div>
-                                      ) : null}
-
-                                      {task.summary ? (
-                                        <details
-                                          className="worker-summary mt-2"
-                                          open={tasks.length <= 1 ? true : undefined}
-                                        >
-                                          <summary className="cursor-pointer text-[10px] font-semibold text-indigo-600">
-                                            {t("Worker summary")}
-                                          </summary>
-                                          <div className="mt-2 max-h-48 overflow-y-auto rounded-lg bg-slate-50 p-2.5">
-                                            <MarkdownLite text={task.summary} />
-                                          </div>
-                                        </details>
-                                      ) : null}
-
-                                      {task.error ? (
-                                        <p className="mt-2 text-[11px] leading-5 text-red-700">
-                                          {task.error}
-                                        </p>
-                                      ) : null}
-                                    </div>
-                                  ) : null}
-                                </div>
-                              );
-                            })}
-                          </div>
-                        </div>
-                      ) : null}
-
-                      {running && visibleEvents.length === 0 && tasks.length === 0 ? (
-                        <div className="flex items-center gap-2 text-xs text-slate-400">
-                          <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-indigo-500" />
-                          {t("Lead is starting…")}
-                        </div>
-                      ) : null}
-                    </>
-                  );
-                })()}
-              </div>
-            ) : null}
           </div>
 
           <div className="border-t border-slate-100 bg-white p-3">
@@ -1120,7 +886,7 @@ export default function BuilderClient({
                 <div className="text-sm font-semibold text-slate-700">{t("No app yet")}</div>
                 <p className="max-w-xs text-xs leading-5 text-slate-400">
                   {t(
-                    "Send a prompt in the chat. The Lead will spawn a worker, and the generated app will appear here.",
+                    "Send a prompt in the chat. Milo will spawn a worker, and the generated app will appear here.",
                   )}
                 </p>
               </div>
@@ -1160,7 +926,7 @@ export default function BuilderClient({
               {project.schemaSnapshot.tables.length === 0 ? (
                 <EmptyPanel
                   text={t(
-                    "No schema committed yet. Ask the Lead to build an app with persistent data.",
+                    "No schema committed yet. Ask Milo to build an app with persistent data.",
                   )}
                 />
               ) : (
