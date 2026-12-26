@@ -18,6 +18,7 @@ import type {
   SchemaSnapshot,
   Version,
   WorkerSpec,
+  WorkflowRun,
 } from "./types";
 
 type DbDate = Date | string;
@@ -261,6 +262,114 @@ export async function getProjectState(projectId: string): Promise<ProjectState |
   }
 
   return { project, messages, versions, tasks, events, latestRunId };
+}
+
+export async function getProjectWorkflow(
+  projectId: string,
+  limit = 20,
+): Promise<WorkflowRun[]> {
+  const boundedLimit = Math.max(1, Math.min(50, limit));
+  const runRows = await dbQuery<Record<string, unknown>>(
+    `select r.id, r.status, r.error, r.usage,
+            r.started_at as "startedAt", r.finished_at as "finishedAt",
+            m.content as "promptContent", m.images as "promptImages"
+     from agent_runs r
+     left join messages m on m.id = r.input_message_id
+     where r.project_id = $1
+     order by r.started_at desc
+     limit $2`,
+    [projectId, boundedLimit],
+  );
+  if (!runRows.length) return [];
+
+  const runIds = runRows.map((row) => String(row.id));
+  const [taskRows, eventRows, artifactRows] = await Promise.all([
+    dbQuery<Record<string, unknown>>(
+      `select id, run_id as "runId", project_id as "projectId", task_index as "taskIndex",
+              role_title as "roleTitle", capabilities, worker_spec as "workerSpec", status,
+              result, usage, created_at as "createdAt", finished_at as "finishedAt"
+       from agent_tasks
+       where run_id = any($1::text[])
+       order by run_id, task_index asc`,
+      [runIds],
+    ),
+    dbQuery<Record<string, unknown>>(
+      `select id, run_id as "runId", project_id as "projectId", task_id as "taskId",
+              seq, type, payload, created_at as "createdAt"
+       from agent_events
+       where run_id = any($1::text[])
+       order by run_id, seq asc`,
+      [runIds],
+    ),
+    dbQuery<Record<string, unknown>>(
+      `select id, project_id as "projectId", run_id as "runId", task_id as "taskId",
+              kind, content, created_at as "createdAt"
+       from artifacts
+       where run_id = any($1::text[])
+       order by created_at asc`,
+      [runIds],
+    ),
+  ]);
+
+  const tasksByRun = new Map<string, AgentTask[]>();
+  for (const row of taskRows.map(mapTask)) {
+    const list = tasksByRun.get(row.runId) ?? [];
+    list.push(row);
+    tasksByRun.set(row.runId, list);
+  }
+  const eventsByRun = new Map<string, AgentEvent[]>();
+  for (const row of eventRows.map(mapEvent)) {
+    const list = eventsByRun.get(row.runId) ?? [];
+    list.push(row);
+    eventsByRun.set(row.runId, list);
+  }
+  const artifactsByRun = new Map<string, Artifact[]>();
+  for (const row of artifactRows.map(mapArtifact)) {
+    const runId = row.runId ?? "";
+    const list = artifactsByRun.get(runId) ?? [];
+    list.push(row);
+    artifactsByRun.set(runId, list);
+  }
+
+  return runRows.map((row) => {
+    const id = String(row.id);
+    const events = eventsByRun.get(id) ?? [];
+    const reverseEvents = [...events].reverse();
+    const versionEvent = reverseEvents.find((event) => event.type === "version_created");
+    const versionNumber = Number(versionEvent?.payload.versionNumber);
+    const versionId =
+      typeof versionEvent?.payload.versionId === "string"
+        ? versionEvent.payload.versionId
+        : "";
+    const schemaEvent = reverseEvents.find((event) => event.type === "schema_committed");
+    const schemaRevision =
+      schemaEvent && typeof schemaEvent.payload.schemaRevision === "number"
+        ? schemaEvent.payload.schemaRevision
+        : null;
+    return {
+      id,
+      status: String(row.status),
+      error: row.error == null ? null : String(row.error),
+      usage: row.usage ?? null,
+      startedAt: toIso(row.startedAt),
+      finishedAt: row.finishedAt == null ? null : toIso(row.finishedAt),
+      prompt:
+        row.promptContent == null
+          ? null
+          : {
+              content: String(row.promptContent),
+              images: parseMessageImages(row.promptImages),
+            },
+      tasks: tasksByRun.get(id) ?? [],
+      events,
+      artifacts: artifactsByRun.get(id) ?? [],
+      version:
+        versionEvent && Number.isFinite(versionNumber)
+          ? { id: versionId, number: versionNumber }
+          : null,
+      schemaRevision,
+    };
+  });
 }
 
 export async function createRunForUserMessage(

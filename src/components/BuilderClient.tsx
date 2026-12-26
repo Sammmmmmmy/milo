@@ -619,6 +619,12 @@ export default function BuilderClient({
             </div>
           </div>
           <div className="ml-auto flex items-center gap-2">
+            <Link
+              href={`/projects/${projectId}/workflow`}
+              className="inline-flex items-center gap-1 rounded-lg px-2.5 py-1.5 text-xs font-semibold text-slate-600 transition hover:bg-slate-100 hover:text-indigo-700"
+            >
+              {t("Workflow")} ↗
+            </Link>
             <LanguageToggle />
             {project.publishedVersionId ? (
               <a
@@ -750,6 +756,12 @@ export default function BuilderClient({
                       {t("Live")}
                     </span>
                   ) : null}
+                  <Link
+                    href={`/projects/${projectId}/workflow`}
+                    className="ml-auto text-[10px] font-semibold text-indigo-600 hover:underline"
+                  >
+                    {t("View workflow")} →
+                  </Link>
                 </div>
                 <div className="flex flex-col gap-2">{visibleEvents.map((event) => renderEvent(event))}</div>
                 {running && visibleEvents.length === 0 ? (

@@ -122,3 +122,18 @@ export type ProjectState = {
   events: AgentEvent[];
   latestRunId: string | null;
 };
+
+export type WorkflowRun = {
+  id: string;
+  status: string;
+  error: string | null;
+  usage: unknown;
+  startedAt: string;
+  finishedAt: string | null;
+  prompt: { content: string; images: MessageImage[] } | null;
+  tasks: AgentTask[];
+  events: AgentEvent[];
+  artifacts: Artifact[];
+  version: { id: string; number: number } | null;
+  schemaRevision: number | null;
+};

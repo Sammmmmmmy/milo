@@ -10,6 +10,8 @@
 
 ![Image upload in chat](spikes/screenshots/final-image-upload-zh.png)
 
+![Dynamic workflow page](spikes/screenshots/final-workflow-zh.png)
+
 ![Atoms-style code viewer](spikes/screenshots/final-code-zh.png)
 
 ---
@@ -29,6 +31,7 @@
 - **每浏览器匿名 ID**：宿主给每个浏览器一个随机 `visitorId`（存在宿主页面的 localStorage），可用于“每浏览器一票”等场景；它不是登录或鉴权。
 - **对话图片上传（多模态）**：构建台输入框左下角「图片」按钮，支持选择、粘贴、拖拽 PNG/JPG/WebP/GIF，最多 4 张；大图会先在浏览器压缩到最长边 1600px 的 JPEG。图片随消息存进 `messages.images`、显示在对话里；含图对话自动切换到 `deepseek-v4-flash-vision-exp`，Lead 和 worker 都能看图；后续纯文字追问仍可引用最近的图片。图片是对话输入，不会成为应用的独立素材，也不是 AI 生图/素材库功能。
 - **中英文切换**：首页/构建台右上角可切换 `中文` / `EN`；通过 cookie 记忆，优先跟随浏览器 `Accept-Language`，服务端初始渲染不闪烁。界面、Working Process、版本区、Data 区均已翻译；新生成的应用文案与 Lead 回复跟随当前语言（旧应用内容不会自动翻译）。
+- **动态工作流页面**：`/projects/<id>/workflow`。按 run 回放 Lead → 动态 worker 的团队图：角色（运行时生成）、capabilities、objective、工具调用、步骤/耗时、版本产出、schema、artifact、时间线、Lead 最终回复；左侧切换运行历史，支持 3s 轮询实时刷新。构建台右上角「工作流 ↗」或 Working Process 的「查看工作流」进入。数据直接来自 `agent_runs` / `agent_tasks` / `agent_events` / `artifacts`，不改变 Agent 运行时。
 - **Atoms 风格 Code 视图**：`app/` 文件夹 + 文件标签 + 行号 + 语法高亮（highlight.js）+ 复制/下载/下载单文件应用。当前生成物是单文件 HTML，因此 `app/styles.css`、`app/app.js`、`app/schema.json`、`app/README.md` 是**虚拟拆分视图**；`app/index.html` 是唯一构建产物。内联 SVG 仍保留在 `index.html` 中，Code 视图不单独展示 `assets/` 文件夹（源码里没有独立素材目录）。界面会明确标注“单文件应用 · 虚拟视图”。
 
 ---
@@ -137,6 +140,7 @@ pnpm build && pnpm start
 - 构建：`pnpm build` 通过；`pnpm start` 下首页/构建台/公开页无 hydration error。
 - 图片对话（2026-12-27）：上传首页截图问“左上角品牌名” → Lead 回答 `Molecule`（消息 `images` 持久化，刷新后仍显示）；不附图片追问副标题 → 仍能引用上一张图，回答 `Atoms 风格应用生成器`。
 - 图片 + worker：上传截图并要求“参考截图改配色” → vision worker 读取图片并产出 v4（21s），保留 5 个内联 SVG 与全部功能；发布 v4，公开页中文显示正常、一票逻辑正常。
+- 动态工作流页（2026-12-27）：7 次真实 run 均可切换；v4 run 展示动态角色「配色与样式更新工程师」、工具 `read_project_state` / `write_app`、14 条事件、版本 v4、最终回复与时间线；v1 run 展示 schema revision 1；图片问答 run 展示 Lead 直接处理（0 worker）；运行期间新 run 通过 3s 轮询自动出现；中英文和构建台入口正常。
 - 已知限制见下文。
 
 ---
@@ -223,6 +227,8 @@ docs/                            技术方案与 Agent 架构
 - **Code 视图是虚拟拆分**：`styles.css` / `app.js` 从 `index.html` 中提取，并非磁盘上的多文件项目；`app/index.html` 是唯一构建产物。生成物保持单文件 HTML，不升级为多文件 file bundle；Code 视图只做文件夹形式展示。
 - **内联素材不单独展示**：应用中的 SVG / 图片以内联形式存在 `index.html` 中，Code 视图不创建 `assets/` 文件夹；不能引用外部图片/CDN。现有投票应用 v4 的中文界面内含 5 个内联 SVG 装饰，但它们不是独立文件。
 - **语言**：平台 UI 支持中文/English；应用内容语言在生成/编辑时由当前 UI 语言决定，已有版本不会自动重写。
+- **工作流页为只读回放**：读取已持久化的 run/task/event/artifact；不提供重跑、取消、编辑或跨项目聚合；每 3 秒轮询（不是 SSE），最多展示最近 20 次 run；模型名未单独持久化，展示的是已记录的工具/事件/usage。
+- **工作流页没有单独鉴权**：任何拿到 `/projects/<id>/workflow` 链接的人都能看到该项目的 run 历史（与项目编辑页同级的无登录取舍）。
 
 ---
 

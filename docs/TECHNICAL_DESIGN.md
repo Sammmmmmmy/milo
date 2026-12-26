@@ -211,6 +211,8 @@ DeepSeek API（deepseek-v4-pro / deepseek-flash）
 | `POST /api/projects` | 新建 project（携带匿名 browser_id） |
 | `GET /api/projects/[id]` | project 元数据 + versions |
 | `POST /api/projects/[id]/chat` (SSE) | 发起生成，流式返回 agent_events |
+| `GET /api/projects/[id]/workflow` | 读取最近 20 次 run 的 tasks/events/artifacts/version，供工作流页轮询 |
+| `GET /projects/[id]/workflow` | 动态工作流页面（Lead → 动态 worker 团队图、产出、时间线、运行历史） |
 | `GET /api/projects/[id]/runs/[runId]` | 回放一次 run |
 | `POST /api/apps/[id]/data` | Data API（SDK 桥调用，schema 校验） |
 | `POST /api/projects/[id]/publish` | 设置 published_version_id |
@@ -227,6 +229,7 @@ DeepSeek API（deepseek-v4-pro / deepseek-flash）
 - `write_app` 成功 → **Version card**（Preview / 版本历史 / 回滚 / 发布）。
 - `commit_schema` → Data 面板展示表结构。
 - 对齐 Atoms 的交互语义（活动卡、版本卡、Working Process），但 roster 是运行时动态生成的。
+- 动态工作流页 `/projects/<id>/workflow`：按 run 展示 Lead → 动态 worker 团队图、工具调用、版本/ schema / artifact、时间线和最终回复；左侧运行历史，3s 轮询刷新；只读回放。
 
 ---
 
@@ -304,6 +307,7 @@ DeepSeek API（deepseek-v4-pro / deepseek-flash）
 - 与本文的偏差：投票计数通过 SDK `increment` 原子更新；每浏览器身份通过 `visitorId`；Lead 最多 3 workers、6 steps，worker 10 steps；本地方案用 Docker Postgres。
 - 后续增强（2026-12-27）：平台 UI 支持中英文切换（cookie + Accept-Language）；chat 请求带 `language`，Lead/worker 按当前语言回复并生成对应语言的应用文案；旧版本应用内容不自动翻译。
 - 后续增强（2026-12-27）：Atoms 风格 Code 视图（`app/` 虚拟文件树 / 标签 / 行号 / highlight.js 语法高亮 / 复制下载）；不展示 `assets/` 文件夹——源码是单文件 HTML，内联 SVG/图片保留在 `index.html` 中；Team Polls 已生成 v3 中文版。
+- 后续增强（2026-12-27）：动态工作流页面 `/projects/[id]/workflow` + `GET /api/projects/[id]/workflow`；按 run 展示 Lead → 动态 worker 图、工具、版本/schema/artifact、时间线、最终回复；运行历史 + 3s 轮询。已验证 7 次真实 run、v4 动态角色与工具、v1 schema 产出、图片问答 Lead 直接处理、运行期间新 run 自动出现、中英文与构建台入口。
 - 后续增强（2026-12-27）：对话图片上传。`messages.images` JSONB 保存压缩后的 data URL；构建台支持选择/粘贴/拖拽，最多 4 张；Lead 以真实多模态 messages 读取对话（最近 8 条），worker 接收最近用户消息里的图片；含图时自动切到 `deepseek-v4-flash-vision-exp`（`VISION_MODEL` 可覆盖）。已验证：图片问答、跨轮图片追问、vision worker 参考截图生成 v4；图片仅作为对话上下文，不进入生成应用源码。
 
 ## 17. 参考
