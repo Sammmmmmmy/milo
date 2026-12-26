@@ -1,36 +1,226 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# Molecule — Atoms-style App Builder
 
-## Getting Started
+> 用自然语言描述一个应用，Lead Agent 在运行时创建 worker，生成可交互、带真实 Postgres 数据的单文件 Web App，并提供版本历史、回滚和公开链接。无登录、无 AI 自检。
 
-First, run the development server:
+**Status**: P0 本地实现完成并通过端到端验证；待部署到 Railway + Postgres（当前本地预览：`http://localhost:3000`）。部署方式见 [Deploy](#deploy)。
 
-```bash
-npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
+![Molecule builder](spikes/screenshots/final-builder.png)
+
+![Published Team Polls app](spikes/screenshots/final-public.png)
+
+---
+
+## 功能
+
+- **对话生成应用**：用户描述需求 → Lead 决定任务 → 运行时创建 worker。
+- **动态 worker roster**：worker 的 role、objective、instructions、capabilities 由 Lead 生成，不写死固定角色；UI 显示当前 run 的动态 roster。
+- **单文件应用**：生成物是一个自包含 HTML 文件，CSS/JS 内联，无外部资源/CDN。
+- **真实数据持久化**：每个应用拥有独立 Postgres schema（`app_<projectId>`）；生成应用通过 `window.Molecule.db` 读写自己的数据。
+- **版本历史**：每次成功 `write_app` 创建一个版本；可查看、恢复（回滚代码）、发布当前版本。
+- **公开链接**：`/p/<projectId>`，匿名访问，与构建台共享同一份应用数据。
+- **无登录**：没有账号系统；右上角/首页没有登录入口。
+- **单写者 + 能力目录**：worker 只能使用被授予的能力；写操作串行执行。
+- **运行时隔离**：生成应用运行在 `sandbox="allow-scripts"` iframe 中，没有 same-origin、cookies、localStorage、任意网络请求；数据只能通过注入 SDK 的 postMessage 桥访问。
+- **确定性校验**：`write_app` 用 `parse5` + `acorn` 检查 HTML 结构、JS 语法、禁用 API、外链资源和 SDK 使用；不包含 AI QA。
+- **每浏览器匿名 ID**：宿主给每个浏览器一个随机 `visitorId`（存在宿主页面的 localStorage），可用于“每浏览器一票”等场景；它不是登录或鉴权。
+
+---
+
+## 技术栈
+
+| 层 | 选型 |
+|---|---|
+| 框架 | Next.js 16.5.3 App Router、React 19.3.1、TypeScript |
+| 样式 | Tailwind CSS 4.3.3 |
+| Agent 运行时 | Vercel AI SDK 7.1.20 `ToolLoopAgent` + `@ai-sdk/deepseek` 3.0.105 |
+| 模型 | DeepSeek `deepseek-v4-pro`（Lead / 写代码 worker）、`deepseek-v4-flash`（可选 fast worker） |
+| 数据库 | Postgres（本地 Docker；部署 Railway Postgres 或 Neon） |
+| 校验 | `parse5`、`acorn`、`acorn-walk`、`zod` |
+| 部署 | Railway（推荐；免费计划、无需信用卡） + Postgres；Vercel 也可运行但注册被 +86 短信验证卡住 |
+
+---
+
+## 架构
+
+```
+Browser (builder + preview)
+  ├─ Chat / dynamic roster / Working Process
+  ├─ Preview iframe (sandbox="allow-scripts", srcdoc)
+  │     └─ window.Molecule.db ── postMessage ──► parent page ── fetch ──► /api/apps/[id]/data
+  └─ Public page /p/[id] (published version, same SDK bridge)
+        │
+Next.js (Vercel AI SDK ToolLoopAgent)
+  ├─ Lead (only fixed agent): read_project_state / read_artifact / spawn_worker
+  ├─ Worker (fresh ToolLoopAgent per task):
+  │     read: read_project_state / read_artifact
+  │     artifact: save_artifact
+  │     schema: commit_schema (additive-only)
+  │     app: write_app (parse5 + acorn validation → version)
+  │     data: query_app_data (read-only)
+  ├─ Data API (schema-enforced, parameterized SQL)
+  └─ Version / Publish / Rollback
+        │
+Postgres
+  ├─ platform tables: projects, messages, versions, agent_runs, agent_tasks,
+  │                    agent_events, artifacts, app_schema_migrations
+  └─ app_<id> schemas: generated app tables (additive-only)
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+更多设计：
+- [系统技术方案与评审](docs/TECHNICAL_DESIGN.md)
+- [Agent 架构设计](docs/AGENT_ARCHITECTURE.md)
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+### 数据流（一次生成）
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+1. `POST /api/projects/[id]/chat` 创建 user message + `agent_runs`，返回 SSE。
+2. Lead 读取项目状态/历史，生成 `WorkerSpec`，调用 `spawn_worker`。
+3. 运行时创建 task、生成新的 `ToolLoopAgent`，只授予 capabilities 对应的工具；事件写入 `agent_events` 并实时 SSE。
+4. worker 调 `commit_schema`（如需）与 `write_app`；`write_app` 校验通过后创建 `versions` 行，`current_version_id` 指向它。
+5. Lead 汇总，写入 assistant message；SSE 结束；UI 刷新状态、版本与预览。
+6. 用户点击 Publish 后，`published_version_id` 指向当前版本，`/p/<id>` 可公开访问。
+7. 回滚只修改 `current_version_id`，不回滚 schema/数据；再 Publish 才更新公开版本。
 
-## Learn More
+---
 
-To learn more about Next.js, take a look at the following resources:
+## 快速开始（本地）
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
+要求：Node 22（见 `.nvmrc`）、pnpm 8、Docker（用于本地 Postgres）。
 
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
+```bash
+nvm use 22
+pnpm install
+cp .env.example .env
+# 编辑 .env：填入 DEEPSEEK_API_KEY 和 DATABASE_URL
+```
 
-## Deploy on Vercel
+本地 Postgres（已有一个名为 `atoms-postgres` 的容器）：
 
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
+```bash
+docker run -d --name atoms-postgres \
+  -e POSTGRES_USER=atoms -e POSTGRES_PASSWORD=atoms -e POSTGRES_DB=atoms \
+  -p 5433:5432 -v atoms-pgdata:/var/lib/postgresql/data postgres:15-alpine
+```
 
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+`.env` 示例：
+
+```bash
+DEEPSEEK_API_KEY=sk-...
+DATABASE_URL=postgresql://atoms:atoms@127.0.0.1:5433/atoms
+```
+
+运行：
+
+```bash
+pnpm dev          # http://localhost:3000
+# 或
+pnpm build && pnpm start
+```
+
+平台表在首次请求时自动创建（`ensurePlatformSchema`，幂等）；应用 schema 在第一次 `commit_schema` 时创建。
+
+---
+
+## 验证记录（本地）
+
+- 生成：Lead → 动态 worker `Poll App Builder` → `commit_schema`（polls / options / votes）→ `write_app`；产出单文件 app。
+- 迭代：`Update the app: header gradient + emerald buttons` → 版本 2；schema 不变。
+- 数据：浏览器 A 创建 poll、浏览器 B 与 A 各投一票；两票写入 `votes`，`options.vote_count` 原子递增；同一浏览器刷新后显示已投票。
+- 版本：`current_version_id` 与 `published_version_id` 独立；发布 v2 → 回滚到 v1（public 仍是 v2）→ 发布 v1；版本数量/内容正确。
+- 公开页：`/p/<id>` 可访问，iframe 内运行生成应用，数据通过 API 读取。
+- 构建：`pnpm build` 通过；`pnpm start` 下首页/构建台/公开页无 hydration error。
+- 已知限制见下文。
+
+---
+
+## Deploy
+
+### 推荐：Railway（App）+ Postgres / Neon
+
+Railway 免费计划无需信用卡（官方 Free/Trial 都不需要），免费额度每月 $5，服务空闲会休眠。
+
+1. Railway → GitHub 登录 → New Project → Deploy from GitHub repo（把本仓库推到公开 GitHub 仓库）。
+2. 新建 Postgres（Railway 插件）或使用 Neon：
+   - Railway Postgres：连接串填 `DATABASE_URL`；
+   - Neon：Sign in with GitHub → 创建 project → 复制 **pooled** 连接串填 `DATABASE_URL`。
+3. 环境变量：
+   - `DEEPSEEK_API_KEY`
+   - `DATABASE_URL`
+   - 可选：`LEAD_MODEL` / `WORKER_MODEL` / `FAST_MODEL`
+4. 构建 `pnpm build`，启动 `pnpm start`（`railway.json` 已配置 startCommand/healthcheck）。
+5. Railway 会生成 `*.up.railway.app` 域名；打开首页创建/查看应用，发布后得到 `/p/<projectId>` 公开链接。
+
+> Vercel 也能运行（`maxDuration = 300`），但注册时的 +86 短信验证当前无法通过；因此本项目采用 Railway。代码本身无 Railway 专用依赖，后续可迁移。
+
+### 环境变量
+
+| 变量 | 必需 | 说明 |
+|---|---|---|
+| `DEEPSEEK_API_KEY` | 是 | DeepSeek API Key |
+| `DATABASE_URL` | 是 | Postgres 连接串；本地 / Railway / Neon |
+| `DEEPSEEK_BASE_URL` | 否 | 自定义 DeepSeek 兼容地址 |
+| `LEAD_MODEL` / `WORKER_MODEL` / `FAST_MODEL` | 否 | 模型覆盖 |
+
+`.env` 已被 gitignore；不要提交密钥。
+
+---
+
+## 目录结构
+
+```
+src/
+  app/
+    page.tsx                     首页：创建/查看应用
+    projects/[id]/page.tsx       构建台
+    p/[id]/page.tsx              公开应用页
+    api/projects/...             项目、chat SSE、发布、回滚
+    api/apps/[id]/data/route.ts  Data API
+  components/
+    BuilderClient.tsx            构建台：chat / roster / Working Process / 预览 / 版本
+    HomeClient.tsx
+    AppFrame.tsx                 sandbox iframe + SDK postMessage 桥
+    MarkdownLite.tsx
+  lib/
+    agent/runtime.ts             Lead + worker runtime、tools、prompts
+    agent/event-sink.ts          SSE + agent_events 持久化
+    db.ts / repo.ts              Postgres 连接、平台表、数据访问
+    schema.ts                    只增 schema 校验/DDL
+    app-validation.ts            parse5 + acorn 校验
+    data-api.ts                  参数化 Data API
+    sdk-script.ts                window.Molecule SDK 注入
+    types.ts
+scripts/                         spike / 验证脚本
+spikes/                          spike 产物与截图
+docs/                            技术方案与 Agent 架构
+```
+
+---
+
+## 设计取舍与已知限制
+
+- **6–8h P0 范围**：只做核心闭环；Plan 卡片、队列、@mention、Team Mode 开关、Sync database、Iris/Sarah/Adrian 全部后置。
+- **无登录**：所有项目/数据共享；`visitorId` 只是随机浏览器 ID，不能用于鉴权；清除浏览器存储会换一个新 `visitorId`。
+- **数据共享**：生成应用的数据对所有访问者共享，适配“就当一个用户”的设定。
+- **schema 只增不改**：最多 4 张表、每表 8 列；只支持简单类型与无 FK；不能 drop/rename/改类型。
+- **回滚只回代码**：不恢复 schema 和数据；提示用户重新发布当前版本。
+- **无 AI QA**：`write_app` 是确定性静态校验；不保证生成应用的功能完全正确，也不做自动修复。
+- **单实例/串行**：每个项目用进程内锁串行化 worker；单机演示足够；多实例部署需要换成 DB advisory lock。
+- **写锁与多标签页**：同一项目同时发起多个 run 的行为未做互斥；P0 假定单用户。
+- **成本**：用量记录在 `agent_runs.usage` / `agent_tasks.usage`；未做成本上限/配额 UI；一次生成约 60k tokens，一次编辑约 30k tokens（观测值）。
+- **运行时限制**：单次 run 有 step/worker 上限（Lead 6 steps、worker 10 steps、最多 3 workers、每个 run 300s 目标）；复杂需求可能需要多轮对话。
+- **无登录/无所有权**：任何知道 `/projects/<id>` 的人都可以编辑/发布；这是“无登录 + 单用户 Demo”的取舍。
+- **生成应用功能**：不支持任意 npm、后端服务、WebSocket、外部网络；仅单文件 HTML + 平台 SDK。
+
+---
+
+## 相关文档
+
+- [docs/TECHNICAL_DESIGN.md](docs/TECHNICAL_DESIGN.md) — 系统技术方案与自评（数据层、Agent、安全、范围、风险）
+- [docs/AGENT_ARCHITECTURE.md](docs/AGENT_ARCHITECTURE.md) — 动态 Agent 架构与两个 spike 结果
+- `spikes/` — 早期设计与应用生成 spike、截图
+- `docs/TECHNICAL_DESIGN.md` §15 — 评审、开放问题与后续计划
+
+---
+
+## License / 备注
+
+本项目为个人笔试 Demo；第三方依赖遵循各自 License（Next.js MIT、AI SDK Apache-2.0、DeepSeek provider Apache-2.0 等）。生成的应用代码由模型生成，请在公开部署前自行审查。

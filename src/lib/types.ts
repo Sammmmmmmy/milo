@@ -1,0 +1,117 @@
+export const CAPABILITIES = ["read", "artifact", "schema", "app", "data"] as const;
+export type Capability = (typeof CAPABILITIES)[number];
+
+export type ColumnType = "text" | "integer" | "number" | "boolean" | "timestamp";
+export type TableColumn = { name: string; type: ColumnType };
+export type TableDef = { name: string; columns: TableColumn[] };
+export type SchemaSnapshot = { tables: TableDef[] };
+
+export const EMPTY_SCHEMA: SchemaSnapshot = { tables: [] };
+
+export type ModelProfile = "fast" | "quality";
+
+export type WorkerSpec = {
+  roleTitle: string;
+  objective: string;
+  instructions: string;
+  capabilities: Capability[];
+  inputArtifactIds?: string[];
+  includeCurrentApp?: boolean;
+  modelProfile?: ModelProfile;
+};
+
+export type Project = {
+  id: string;
+  name: string;
+  schemaName: string;
+  schemaSnapshot: SchemaSnapshot;
+  schemaRevision: number;
+  currentVersionId: string | null;
+  publishedVersionId: string | null;
+  createdAt: string;
+  updatedAt: string;
+};
+
+export type ProjectSummary = {
+  id: string;
+  name: string;
+  currentVersionNumber: number | null;
+  publishedVersionNumber: number | null;
+  updatedAt: string;
+};
+
+export type Message = {
+  id: string;
+  projectId: string;
+  role: "user" | "assistant";
+  content: string;
+  createdAt: string;
+};
+
+export type Version = {
+  id: string;
+  projectId: string;
+  number: number;
+  html: string;
+  schemaSnapshot: SchemaSnapshot;
+  summary: string | null;
+  parentVersionId: string | null;
+  sourceRunId: string | null;
+  createdAt: string;
+};
+
+export type Run = {
+  id: string;
+  projectId: string;
+  status: string;
+  inputMessageId: string | null;
+  startedAt: string;
+  finishedAt: string | null;
+  usage: unknown;
+  error: string | null;
+};
+
+export type AgentTask = {
+  id: string;
+  runId: string;
+  projectId: string;
+  taskIndex: number;
+  roleTitle: string;
+  capabilities: Capability[];
+  workerSpec: WorkerSpec;
+  status: string;
+  result: unknown;
+  usage: unknown;
+  createdAt: string;
+  finishedAt: string | null;
+};
+
+export type AgentEvent = {
+  id: number;
+  runId: string;
+  projectId: string;
+  taskId: string | null;
+  seq: number;
+  type: string;
+  payload: Record<string, unknown>;
+  createdAt: string;
+};
+
+export type Artifact = {
+  id: string;
+  projectId: string;
+  runId: string | null;
+  taskId: string | null;
+  kind: string;
+  content: string;
+  createdAt: string;
+};
+
+export type ProjectState = {
+  project: Project;
+  messages: Message[];
+  versions: Version[];
+  tasks: AgentTask[];
+  events: AgentEvent[];
+  latestRunId: string | null;
+};

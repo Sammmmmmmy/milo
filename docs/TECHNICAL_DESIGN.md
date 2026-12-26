@@ -1,10 +1,10 @@
 # 系统技术方案（Atoms Demo · 工作名 Molecule）
 
-> 状态：Draft for review  
-> 日期：2026-12-26  
+> 状态：Draft for review · P0 已实现并本地验证  
+> 日期：2026-12-26（2026-12-27 更新实现状态）  
 > 目标时长：6–8h（P0）  
 > 关联文档：[AGENT_ARCHITECTURE.md](./AGENT_ARCHITECTURE.md)（Agent 层设计）  
-> 当前代码状态：Next.js 16 空骨架 + Vercel AI SDK 依赖；两个 spike 已通过（`scripts/spike.mjs`、`scripts/spike-app.mjs`）；业务实现尚未开始。
+> 当前代码状态：P0 已实现并在本地通过端到端验证（生成、数据持久化、版本、发布、回滚、公开页、生产构建）；待部署到 Railway + Postgres（Vercel 因 +86 手机短信验证暂不可用）。详见根目录 README。
 
 ---
 
@@ -83,7 +83,7 @@ DeepSeek API（deepseek-v4-pro / deepseek-flash）
 | 校验 | `parse5`（HTML）+ `acorn`（JS AST） | 结构校验，非正则 |
 | 数据库 | Neon Postgres（serverless 驱动/连接池） | Vercel 友好，multi-schema |
 | 身份 | 匿名浏览器 ID（first-party cookie） | 无登录约束 |
-| 部署 | Vercel Hobby，Node 22，`maxDuration=300` | 约束 |
+| 部署 | Railway（免费、无需信用卡）+ Postgres（Railway Postgres 或 Neon）；Vercel 可运行但注册被 +86 短信验证卡住 | 约束 |
 
 不采用：OpenAI Agents SDK（DeepSeek 兼容需额外验证，OpenAI 倾向强）、Mastra/LangGraph/Inngest（重）、CrewAI/AutoGen/ADK（Python/角色固定）、Tinykit（Svelte/PocketBase、early alpha、无动态 worker）——均已在 [AGENT_ARCHITECTURE.md](./AGENT_ARCHITECTURE.md) §3 论证。
 
@@ -193,7 +193,8 @@ DeepSeek API（deepseek-v4-pro / deepseek-flash）
 ## 9. 身份与安全
 
 - **无登录**：构建台用 first-party cookie 里的匿名 `browser_id`（UUID）作为“所有权”，用于区分谁的项目；公开页任何人均可看。
-- 生成应用的数据是**全局共享**的（符合“无账号、团队共享数据”）；如需“每浏览器一票”，由宿主注入匿名 ID，SDK 在服务端按 `(poll, browser_id)` 去重（可配）。
+- 生成应用的数据是**全局共享**的（符合“无账号、团队共享数据”）。
+- 宿主向每个浏览器注入一个随机 `window.Molecule.visitorId`（存在宿主页面的 localStorage），生成应用可用它实现“每浏览器一票”等 per-browser 功能；它不是登录、不是鉴权，清 localStorage 会换新 ID。该机制已实现并在两个 Chrome context 中验证。
 - **威胁模型与缓解**：
   - 生成代码不可信 → sandbox + CSP + 无 same-origin + Data API 白名单。
   - 越权/滥用 → 频率限制、行数/大小限制、token 预算。
@@ -295,7 +296,14 @@ DeepSeek API（deepseek-v4-pro / deepseek-flash）
 
 ---
 
-## 16. 参考
+## 16. 实现状态（2026-12-27）
+
+- 已完成：platform 表 + `app_<id>` multi-schema；`commit_schema` 只增校验；`write_app`（parse5 + acorn + 资源/AST 校验）与版本；Data API + `window.Molecule.db` SDK + sandbox iframe + postMessage 桥；Lead/worker runtime（动态 WorkerSpec、capability 工具、artifact、单写者、SSE、agent_events）；版本/发布/回滚；首页、构建台、公开页；匿名 `visitorId`；生产构建。
+- 已验证：生成（Lead → 动态 worker → schema → app → version）、两条 prompt（新应用与视觉编辑）、跨浏览器 one-vote（两个独立 visitorId）、publish/rollback、公开页、首页自动发起、生产构建与 hydration。
+- 尚未完成：Railway + Postgres 公网部署（需用户 GitHub/Railway 授权）；README 中的 live URL；提交文档（待用户姓名）。
+- 与本文的偏差：投票计数通过 SDK `increment` 原子更新；每浏览器身份通过 `visitorId`；Lead 最多 3 workers、6 steps，worker 10 steps；本地方案用 Docker Postgres。
+
+## 17. 参考
 
 - OpenAI Agents SDK：manager / agents-as-tools — https://openai.github.io/openai-agents-js/guides/multi-agent
 - Cognition：single-writer 结论 — https://cognition.com/blog/multi-agents-working ；https://cognition.com/blog/dont-build-multi-agents

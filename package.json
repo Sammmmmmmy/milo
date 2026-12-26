@@ -1,5 +1,5 @@
 {
-  "name": "probe-app",
+  "name": "molecule",
   "version": "0.1.0",
   "private": true,
   "engines": {
@@ -8,7 +8,7 @@
   "scripts": {
     "dev": "next dev",
     "build": "next build",
-    "start": "next start",
+    "start": "next start -H 0.0.0.0 -p ${PORT:-3000}",
     "lint": "eslint",
     "spike": "node scripts/spike.mjs",
     "spike:dry": "node scripts/spike.mjs --dry-run",
@@ -18,8 +18,12 @@
   },
   "dependencies": {
     "@ai-sdk/deepseek": "^3.0.105",
+    "acorn": "^8.19.2",
+    "acorn-walk": "^8.3.5",
     "ai": "^7.1.20",
     "next": "16.5.3",
+    "parse5": "^8.1.1",
+    "pg": "^8.23.1",
     "react": "19.3.1",
     "react-dom": "19.3.1",
     "zod": "^4.6.7"
@@ -27,12 +31,14 @@
   "devDependencies": {
     "@tailwindcss/turbopack": "4.3.3",
     "@types/node": "^20",
+    "@types/pg": "^8.23.1",
     "@types/react": "^19",
     "@types/react-dom": "^19",
     "eslint": "^10",
     "eslint-config-next": "16.5.3",
     "puppeteer-core": "^26.3.0",
     "tailwindcss": "4.3.3",
+    "tsx": "^4.23.16",
     "typescript": "^5"
   },
   "packageManager": "pnpm@8.15.9"

@@ -4,7 +4,7 @@
 > 运行时决定：**Vercel AI SDK 7（ToolLoopAgent）**，已确认  
 > 日期：2026-12-26  
 > 范围：Atoms Demo，目标 6–8h  
-> 当前代码状态：Next.js 16 空骨架 + Vercel AI SDK 依赖；spike 已通过（2026-12-26）；业务实现尚未开始。
+> 当前代码状态：P0 已实现并通过本地端到端验证（2026-12-27）；待部署 Railway；详见 README 与 TECHNICAL_DESIGN.md。
 
 ## 1. 目标与约束
 
