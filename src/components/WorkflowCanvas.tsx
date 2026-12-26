@@ -18,7 +18,7 @@ import {
 } from "@xyflow/react";
 import "@xyflow/react/dist/style.css";
 import Link from "next/link";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import MarkdownLite from "./MarkdownLite";
 import { useLanguage } from "./LanguageProvider";
 import type {
@@ -139,33 +139,19 @@ function LeadNode({ data, selected }: NodeProps) {
           L
         </div>
         <div className="min-w-0 flex-1">
-          <div className="flex flex-wrap items-center gap-1.5">
-            <span className="text-sm font-bold text-slate-900">{t("Lead")}</span>
-            <span className="rounded-full bg-indigo-100 px-2 py-0.5 text-[9px] font-semibold text-indigo-700">
-              {t("Fixed orchestrator")}
-            </span>
-          </div>
-          <div className="mt-0.5 text-[10px] text-slate-500">
-            {t("plans, delegates, reviews")}
-          </div>
+          <span className="text-sm font-bold text-slate-900">{t("Lead")}</span>
         </div>
         <StatusPill status={run.status} />
       </div>
       <div className="mt-3 flex flex-wrap items-center gap-1.5 border-t border-indigo-100/80 pt-3">
-        {tools.length ? (
-          tools.map((tool) => (
-            <span
-              key={tool}
-              className="rounded-md bg-white/80 px-1.5 py-0.5 font-mono text-[9px] text-slate-600 ring-1 ring-indigo-100"
-            >
-              {t(tool)}
-            </span>
-          ))
-        ) : (
-          <span className="text-[10px] text-slate-400">
-            {run.status === "running" ? t("Lead is planning…") : t("Answered directly")}
+        {tools.map((tool) => (
+          <span
+            key={tool}
+            className="rounded-md bg-white/80 px-1.5 py-0.5 font-mono text-[9px] text-slate-600 ring-1 ring-indigo-100"
+          >
+            {t(tool)}
           </span>
-        )}
+        ))}
         <span className="ml-auto text-[10px] font-semibold text-indigo-600">
           {workerLabel}
         </span>
@@ -219,9 +205,6 @@ function WorkerNode({ data, selected }: NodeProps) {
             </h3>
             <StatusPill status={task.status} />
           </div>
-          <div className="mt-0.5 text-[8px] font-semibold uppercase tracking-[0.12em] text-indigo-500">
-            {t("Generated at runtime")}
-          </div>
         </div>
       </div>
 
@@ -273,9 +256,6 @@ function WorkerNode({ data, selected }: NodeProps) {
         {versionNumber != null ? (
           <span className="font-semibold text-indigo-600">v{versionNumber}</span>
         ) : null}
-        {summary ? (
-          <span className="ml-auto text-indigo-500">{t("Click a node for details")}</span>
-        ) : null}
       </div>
 
       {error ? (
@@ -298,6 +278,8 @@ export default function WorkflowCanvas({ projectId }: { projectId: string }) {
   const [refreshing, setRefreshing] = useState(false);
   const [pinnedRunId, setPinnedRunId] = useState<string | null>(null);
   const [inspectedNodeId, setInspectedNodeId] = useState<string | null>(null);
+  const [runMenuOpen, setRunMenuOpen] = useState(false);
+  const runMenuRef = useRef<HTMLDivElement>(null);
   const [nodes, setNodes, onNodesChange] = useNodesState<Node>([]);
   const [edges, setEdges, onEdgesChange] = useEdgesState<Edge>([]);
 
@@ -379,6 +361,24 @@ export default function WorkflowCanvas({ projectId }: { projectId: string }) {
   useEffect(() => {
     setInspectedNodeId(null);
   }, [selectedRun?.id]);
+
+  useEffect(() => {
+    if (!runMenuOpen) return;
+    const handlePointerDown = (event: PointerEvent) => {
+      if (event.target instanceof HTMLElement && !runMenuRef.current?.contains(event.target)) {
+        setRunMenuOpen(false);
+      }
+    };
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setRunMenuOpen(false);
+    };
+    document.addEventListener("pointerdown", handlePointerDown);
+    document.addEventListener("keydown", handleKeyDown);
+    return () => {
+      document.removeEventListener("pointerdown", handlePointerDown);
+      document.removeEventListener("keydown", handleKeyDown);
+    };
+  }, [runMenuOpen]);
 
   useEffect(() => {
     if (!selectedRun) {
@@ -537,30 +537,99 @@ export default function WorkflowCanvas({ projectId }: { projectId: string }) {
   return (
     <div className="flex min-h-0 flex-1 flex-col bg-white">
       <div className="flex flex-wrap items-center gap-x-2 gap-y-1.5 border-b border-slate-200 bg-white px-3 py-2">
-        <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-800">
-          <span className="grid h-5 w-5 place-items-center rounded-md bg-indigo-50 text-[10px] text-indigo-600">
-            ↯
-          </span>
-          {t("Infinite canvas")}
-        </span>
-        <select
-          aria-label={t("Runs")}
-          value={selectValue}
-          onChange={(event) => {
-            const value = event.target.value;
-            setPinnedRunId(value === "auto" ? null : value);
-            setInspectedNodeId(null);
-          }}
-          className="max-w-[230px] rounded-lg border border-slate-200 bg-white px-2 py-1 text-[10px] font-semibold text-slate-600 outline-none focus:border-indigo-300"
-        >
-          <option value="auto">{t("Auto follow latest")}</option>
-          {runs.map((run, index) => (
-            <option key={run.id} value={run.id}>
-              {t("Run #{n}", { n: runs.length - index })} · {workerLabel(run.tasks.length)}
-              {run.version ? ` · v${run.version.number}` : ""}
-            </option>
-          ))}
-        </select>
+        <div ref={runMenuRef} className="relative">
+          <button
+            type="button"
+            aria-haspopup="listbox"
+            aria-expanded={runMenuOpen}
+            onClick={() => setRunMenuOpen((previous) => !previous)}
+            className="inline-flex items-center gap-2 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-[11px] font-semibold text-slate-700 shadow-sm transition hover:border-indigo-200 hover:bg-indigo-50 hover:text-indigo-700"
+          >
+            <span
+              className={`h-1.5 w-1.5 rounded-full ${statusTone(selectedRun.status).dot} ${
+                selectedRun.status === "running" ? "animate-pulse" : ""
+              }`}
+            />
+            {selectValue === "auto"
+              ? t("Auto follow latest")
+              : t("Run #{n}", { n: selectedRunNumber ?? "?" })}
+            <svg
+              viewBox="0 0 24 24"
+              aria-hidden
+              className={`h-3 w-3 text-slate-400 transition ${runMenuOpen ? "rotate-180" : ""}`}
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="2"
+            >
+              <path d="m6 9 6 6 6-6" />
+            </svg>
+          </button>
+          {runMenuOpen ? (
+            <div
+              role="listbox"
+              className="absolute left-0 top-full z-40 mt-1.5 max-h-72 w-56 overflow-y-auto rounded-xl border border-slate-200 bg-white p-1 shadow-xl"
+            >
+              <button
+                type="button"
+                role="option"
+                aria-selected={selectValue === "auto"}
+                onClick={() => {
+                  setPinnedRunId(null);
+                  setInspectedNodeId(null);
+                  setRunMenuOpen(false);
+                }}
+                className={`flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-left text-[11px] transition ${
+                  selectValue === "auto"
+                    ? "bg-indigo-50 font-semibold text-indigo-700"
+                    : "text-slate-600 hover:bg-slate-50"
+                }`}
+              >
+                <span className="grid h-4 w-4 place-items-center rounded-full bg-indigo-50 text-[9px] text-indigo-600">
+                  ↯
+                </span>
+                {t("Auto follow latest")}
+                {selectValue === "auto" ? (
+                  <span className="ml-auto text-[10px] text-indigo-600">✓</span>
+                ) : null}
+              </button>
+              {runs.map((run, index) => {
+                const active = selectValue === run.id;
+                const tone = statusTone(run.status);
+                return (
+                  <button
+                    key={run.id}
+                    type="button"
+                    role="option"
+                    aria-selected={active}
+                    onClick={() => {
+                      setPinnedRunId(run.id);
+                      setInspectedNodeId(null);
+                      setRunMenuOpen(false);
+                    }}
+                    className={`flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-left text-[11px] transition ${
+                      active
+                        ? "bg-indigo-50 font-semibold text-indigo-700"
+                        : "text-slate-600 hover:bg-slate-50"
+                    }`}
+                  >
+                    <span
+                      className={`h-1.5 w-1.5 shrink-0 rounded-full ${tone.dot} ${
+                        run.status === "running" ? "animate-pulse" : ""
+                      }`}
+                    />
+                    <span>{t("Run #{n}", { n: runs.length - index })}</span>
+                    {run.version ? (
+                      <span className="ml-auto rounded-md bg-indigo-50 px-1.5 py-0.5 text-[9px] font-semibold text-indigo-600 ring-1 ring-indigo-100">
+                        v{run.version.number}
+                      </span>
+                    ) : null}
+                    {active ? <span className="text-[10px] text-indigo-600">✓</span> : null}
+                  </button>
+                );
+              })}
+            </div>
+          ) : null}
+        </div>
         <StatusPill status={selectedRun.status} />
         {anyRunning ? (
           <span className="inline-flex items-center gap-1 rounded-full bg-indigo-50 px-2 py-0.5 text-[10px] font-semibold text-indigo-600">
@@ -572,26 +641,52 @@ export default function WorkflowCanvas({ projectId }: { projectId: string }) {
           {workerLabel(tasks.length)}
         </span>
         <span
-          title={t("Serial execution")}
+          title={t("Single writer")}
           className="inline-flex items-center gap-1 rounded-full border border-slate-200 bg-white px-2 py-0.5 text-[10px] font-medium text-slate-500"
         >
           <span className="h-1.5 w-1.5 rounded-full bg-slate-400" />
-          {t("Serial execution")} · {t("Single writer")}
+          {t("Serial execution")}
         </span>
         <span className="ml-auto flex items-center gap-1.5">
           <button
             type="button"
             onClick={() => void loadRuns("refresh")}
             disabled={refreshing}
-            className="rounded-md border border-slate-200 bg-white px-2 py-1 text-[10px] font-semibold text-slate-600 hover:border-indigo-200 hover:bg-indigo-50 hover:text-indigo-700 disabled:opacity-50"
+            title={t("Refresh")}
+            className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-[11px] font-semibold text-slate-600 shadow-sm transition hover:border-indigo-200 hover:bg-indigo-50 hover:text-indigo-700 disabled:opacity-50"
           >
+            <svg
+              viewBox="0 0 24 24"
+              aria-hidden
+              className={`h-3.5 w-3.5 ${refreshing ? "animate-spin" : ""}`}
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="1.8"
+            >
+              <path d="M21 12a9 9 0 1 1-2.6-6.4" />
+              <path d="M21 3v6h-6" />
+            </svg>
             {refreshing ? t("Refreshing…") : t("Refresh")}
           </button>
           <Link
             href={`/projects/${projectId}/workflow`}
-            className="rounded-md border border-slate-200 bg-white px-2 py-1 text-[10px] font-semibold text-slate-600 transition hover:border-indigo-200 hover:bg-indigo-50 hover:text-indigo-700"
+            title={t("Full page")}
+            className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-[11px] font-semibold text-slate-600 shadow-sm transition hover:border-indigo-200 hover:bg-indigo-50 hover:text-indigo-700"
           >
-            {t("Full page")} ↗
+            <svg
+              viewBox="0 0 24 24"
+              aria-hidden
+              className="h-3.5 w-3.5"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="1.8"
+            >
+              <path d="M8 3H3v5" />
+              <path d="M16 3h5v5" />
+              <path d="M8 21H3v-5" />
+              <path d="M16 21h5v-5" />
+            </svg>
+            {t("Full page")}
           </Link>
         </span>
       </div>
@@ -641,17 +736,6 @@ export default function WorkflowCanvas({ projectId }: { projectId: string }) {
             }}
           />
         </ReactFlow>
-
-        {selectedRun.status === "running" ? (
-          <div className="pointer-events-none absolute left-3 top-3 z-10 hidden items-center gap-2 rounded-full border border-indigo-100 bg-white/90 px-3 py-1.5 text-[10px] font-medium text-indigo-700 shadow-sm backdrop-blur sm:flex">
-            <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-indigo-500" />
-            {t("Run is still in progress. This page refreshes automatically.")}
-          </div>
-        ) : (
-          <div className="pointer-events-none absolute left-3 top-3 z-10 hidden items-center gap-2 rounded-full border border-slate-200 bg-white/90 px-3 py-1.5 text-[10px] text-slate-500 shadow-sm backdrop-blur md:flex">
-            {t("Drag to pan · scroll to zoom · click a node for details")}
-          </div>
-        )}
 
         {inspectedLead ? (
           <aside className="workflow-inspector absolute right-3 top-3 z-20 flex max-h-[calc(100%-1.5rem)] w-80 max-w-[calc(100%-1.5rem)] flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white/95 shadow-xl backdrop-blur">

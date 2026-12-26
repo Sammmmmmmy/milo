@@ -4,11 +4,11 @@
 
 **Status**: P0 本地实现完成并通过端到端验证；待部署到 Railway + Postgres（当前本地预览：`http://localhost:3000`）。部署方式见 [Deploy](#deploy)。
 
-![Molecule builder](spikes/screenshots/final-builder-palette-zh.png)
+![Molecule builder](spikes/screenshots/final-builder-polish-zh.png)
 
 ![Published Team Polls app (v6, Chinese)](spikes/screenshots/final-public-v6-zh.png)
 
-![Multi-worker chat lanes](spikes/screenshots/final-builder-multi-zh.png)
+![Custom run selector](spikes/screenshots/final-canvas-dropdown-zh.png)
 
 ![Image upload in chat](spikes/screenshots/final-image-upload-zh.png)
 
@@ -33,7 +33,8 @@
 - **运行时隔离**：生成应用运行在 `sandbox="allow-scripts"` iframe 中，没有 same-origin、cookies、localStorage、任意网络请求；数据只能通过注入 SDK 的 postMessage 桥访问。
 - **确定性校验**：`write_app` 用 `parse5` + `acorn` 检查 HTML 结构、JS 语法、禁用 API、外链资源和 SDK 使用；不包含 AI QA。
 - **每浏览器匿名 ID**：宿主给每个浏览器一个随机 `visitorId`（存在宿主页面的 localStorage），可用于“每浏览器一票”等场景；它不是登录或鉴权。
-- **多 worker 聊天展示**：聊天消息区保持“用户 ↔ Lead”，worker 不刷屏；Working Process 拆成 **Lead 编排**（spawn/工具调用）和 **Worker 任务 lane**（每个 worker 独立卡片：角色、状态、capabilities、工具调用、版本/artifact、可折叠总结）。2 个及以上 worker 时总结默认折叠，只有 1 个 worker 时自动展开；最多 3 个 worker。工作流画布与全屏页按 **Lead → worker 1 → worker 2** 的串行链展示（边标「创建」/「串行」），并标注「串行执行 · 单写者」；不做并行调度。
+- **多 worker 聊天展示**：聊天消息区保持“用户 ↔ Lead”，worker 不刷屏；Working Process 拆成 **Lead 编排**（spawn/工具调用）和 **Worker 任务 lane**（每个 worker 独立卡片：角色、状态、capabilities、工具调用、版本/artifact、可折叠总结）。2 个及以上 worker 时总结默认折叠，只有 1 个 worker 时自动展开；最多 3 个 worker。工作流画布与全屏页按 **Lead → worker 1 → worker 2** 的串行链展示（边标「创建」/「串行」），并标注「串行」；不做并行调度。
+- **细节打磨**：roster 去掉「智能体」标签，改为单行平铺 + 横向滑动；原生 `<select>` 换成自定义 run 菜单；「公开链接 / 发布 / 刷新 / 全屏」统一为图标按钮；移除“拖拽平移… / 点击节点查看详情 / 运行时动态生成 / 固定编排者 / Lead / Worker 说明”等冗余文案；Worker 总结使用自定义折叠箭头。
 - **统一视觉配色**：平台主色统一为 indigo（用户气泡、Lead、主按钮、版本卡、选中态）；卡片采用白色/浅灰底；emerald 仅用于成功状态的小圆点/小徽标（Worker ✓、已发布），amber 仅用于未发布/非当前，red 仅用于错误。生成应用 v5 的主按钮与强调色也改为 indigo 系列，与平台主色一致。
 - **对话图片上传（多模态）**：构建台输入框左下角「图片」按钮，支持选择、粘贴、拖拽 PNG/JPG/WebP/GIF，最多 4 张；大图会先在浏览器压缩到最长边 1600px 的 JPEG。图片随消息存进 `messages.images`、显示在对话里；含图对话自动切换到 `deepseek-v4-flash-vision-exp`，Lead 和 worker 都能看图；后续纯文字追问仍可引用最近的图片。图片是对话输入，不会成为应用的独立素材，也不是 AI 生图/素材库功能。
 - **中英文切换**：首页/构建台右上角可切换 `中文` / `EN`；通过 cookie 记忆，优先跟随浏览器 `Accept-Language`，服务端初始渲染不闪烁。界面、Working Process、版本区、Data 区均已翻译；新生成的应用文案与 Lead 回复跟随当前语言（旧应用内容不会自动翻译）。
@@ -151,7 +152,8 @@ pnpm build && pnpm start
 - 多 worker 展示（2026-12-27）：真实 2-worker run（「页脚改造规划师」先产出 artifact →「页脚实现工程师」改代码）→ v6 页脚新增「由 Molecule 生成」；Working Process 显示 2 条 Lead 编排 + 2 个 worker lane，summary 默认折叠（`[false,false]`），点击可展开；roster 显示 Lead + 2 个 worker；发布 v6，页脚/indigo 主按钮/5 个 SVG/一票逻辑正常。
 - 动态工作流页（2026-12-27）：10 次真实 run 均可切换；v4 run 展示动态角色「配色与样式更新工程师」、工具 `read_project_state` / `write_app`、14 条事件、版本 v4、最终回复与时间线；v5 run 展示「配色统一工程师」；v6/v8 run 展示双 worker 的串行链；v1 run 展示 schema revision 1；图片问答 run 展示 Lead 直接处理（0 worker）；运行期间新 run 通过轮询自动出现；中英文和构建台入口正常。
 - 工作流 Tab 无限画布（2026-12-27）：构建台右侧「工作流」Tab 渲染 React Flow；默认自动跟随有 worker 的 v8 run（Pink Theme UI Worker → English Localization Worker），画布显示 Lead + 2 个 worker 的串行链（3 节点、2 条边：创建 → 串行）；滚轮缩放、小地图、Controls、节点详情、run 下拉、全屏页面均正常；中英文标签正常，无页面错误。
-- 串行可视化修正（2026-12-27）：之前画布把串行的 Pink v7 → English v8 画成了 Lead 下的并行分支；现已改为串行链（同 x、y 递增；边标「创建」/「串行」），画布/全屏页/聊天区均标注「串行执行 · 单写者」。运行时仍是串行，未引入并行调度。
+- 串行可视化修正（2026-12-27）：之前画布把串行的 Pink v7 → English v8 画成了 Lead 下的并行分支；现已改为串行链（同 x、y 递增；边标「创建」/「串行」），画布/全屏页/聊天区均标注「串行」。运行时仍是串行，未引入并行调度。
+- UI 细节打磨（2026-12-27）：roster 单行平铺/横向滑动、无「智能体」标签；自定义 run 下拉（无原生 select、无冗长选项）；公开链接/发布/刷新/全屏按钮统一风格；移除提示性/解释性文案；自定义 Worker 总结折叠箭头；中英文与 run 切换、自动跟随回归通过。
 - 已知限制见下文。
 
 ---

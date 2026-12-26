@@ -311,7 +311,8 @@ DeepSeek API（deepseek-v4-pro / deepseek-flash）
 - 后续增强（2026-12-27）：Atoms 风格 Code 视图（`app/` 虚拟文件树 / 标签 / 行号 / highlight.js 语法高亮 / 复制下载）；不展示 `assets/` 文件夹——源码是单文件 HTML，内联 SVG/图片保留在 `index.html` 中；Team Polls 已生成 v3 中文版。
 - 后续增强（2026-12-27）：动态工作流页面 `/projects/[id]/workflow` + `GET /api/projects/[id]/workflow`；按 run 展示 Lead → 动态 worker 串行链、工具、版本/schema/artifact、时间线、最终回复；运行历史 + 3s 轮询。已验证 10 次真实 run、v4/v5 动态角色与工具、v6/v8 双 worker 串行链、v1 schema 产出、图片问答 Lead 直接处理、运行期间新 run 自动出现、中英文与构建台入口。
 - 后续增强（2026-12-27）：多 worker 聊天/画布展示——Working Process 改为 Lead 编排 + worker 任务 lane（≥2 worker 总结默认折叠）；真实双 worker run（规划 → 实现）产出 v6 页脚；画布 3 节点 2 条串行边；消息区不刷屏。
-- 修正（2026-12-27）：工作流画布曾把单写者串行的 worker 误画成 Lead 下的并行分支；现改为 Lead → worker 1 → worker 2 串行链，边标「创建」/「串行」，画布/全屏页/Working Process 均显示「串行执行 · 单写者」。运行时未改，仍串行。
+- 修正（2026-12-27）：工作流画布曾把单写者串行的 worker 误画成 Lead 下的并行分支；现改为 Lead → worker 1 → worker 2 串行链，边标「创建」/「串行」，画布/全屏页/Working Process 均显示「串行」。运行时未改，仍串行。
+- UI 细节（2026-12-27）：roster 去标签、单行平铺/横向滑动；自定义 run 菜单替代原生 select；按钮统一图标样式（公开链接/发布/刷新/全屏）；移除冗余说明文案；Worker 总结改自定义折叠箭头；全屏页/画布/聊天区同步。
 - 后续增强（2026-12-27）：配色统一——Worker 完成卡改白卡 + 绿色状态点、worker roster 标签白底 + 状态点、版本卡/用户气泡/Lead/选中态统一 indigo；Team Polls v5 主按钮改 indigo；公开页与一票逻辑回归通过。
 - 后续增强（2026-12-27）：构建台「工作流」Tab + React Flow 无限画布（`WorkflowCanvas`）：Lead / worker 任务节点、自动布局、边标记、拖拽/缩放/平移/小地图、节点详情抽屉、run 下拉、自动跟随最新、2s 轮询、全屏页面链接；已验证节点渲染、缩放、节点详情、run 切换与自动跟随、中英文。
 - 后续增强（2026-12-27）：对话图片上传。`messages.images` JSONB 保存压缩后的 data URL；构建台支持选择/粘贴/拖拽，最多 4 张；Lead 以真实多模态 messages 读取对话（最近 8 条），worker 接收最近用户消息里的图片；含图时自动切到 `deepseek-v4-flash-vision-exp`（`VISION_MODEL` 可覆盖）。已验证：图片问答、跨轮图片追问、vision worker 参考截图生成 v4；图片仅作为对话上下文，不进入生成应用源码。

@@ -122,3 +122,37 @@ body {
 .hljs-strong {
   font-weight: 600;
 }
+
+
+/* Custom disclosure marker for worker summaries (avoids native details triangle) */
+details.worker-summary > summary {
+  list-style: none;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+}
+details.worker-summary > summary::-webkit-details-marker {
+  display: none;
+}
+details.worker-summary > summary::before {
+  content: "";
+  width: 0;
+  height: 0;
+  border-left: 4px solid currentColor;
+  border-top: 3px solid transparent;
+  border-bottom: 3px solid transparent;
+  transition: transform 0.15s ease;
+}
+details.worker-summary[open] > summary::before {
+  transform: rotate(90deg);
+}
+
+/* Horizontal scrolling agent roster without a visible scrollbar */
+.roster-scroll {
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+.roster-scroll::-webkit-scrollbar {
+  display: none;
+}

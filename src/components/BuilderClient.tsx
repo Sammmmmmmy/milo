@@ -632,14 +632,19 @@ export default function BuilderClient({
                 href={`/p/${project.id}`}
                 target="_blank"
                 rel="noreferrer"
-                className="hidden items-center gap-1 rounded-lg px-2.5 py-1.5 text-xs font-semibold text-indigo-700 hover:bg-indigo-50 sm:inline-flex"
+                className="hidden items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-600 shadow-sm transition hover:border-indigo-200 hover:bg-indigo-50 hover:text-indigo-700 sm:inline-flex"
               >
-                {t("Public link ↗")}
+                <svg viewBox="0 0 24 24" aria-hidden className="h-3.5 w-3.5" fill="none" stroke="currentColor" strokeWidth="1.8">
+                  <path d="M14 4h6v6" />
+                  <path d="M20 4 10 14" />
+                  <path d="M20 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1h5" />
+                </svg>
+                {t("Public link")}
               </a>
             ) : null}
             {currentVersion ? (
               project.publishedVersionId === project.currentVersionId ? (
-                <span className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-50 px-2.5 py-1.5 text-xs font-semibold text-emerald-700">
+                <span className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-200 bg-emerald-50 px-2.5 py-1.5 text-xs font-semibold text-emerald-700">
                   <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />
                   {t("Published")}
                 </span>
@@ -648,8 +653,12 @@ export default function BuilderClient({
                   type="button"
                   onClick={() => void publishCurrent()}
                   disabled={busy || running}
-                  className="inline-flex items-center gap-1.5 rounded-lg bg-slate-900 px-3 py-1.5 text-xs font-semibold text-white transition hover:bg-slate-700 disabled:cursor-not-allowed disabled:opacity-50"
+                  className="inline-flex items-center gap-1.5 rounded-lg bg-indigo-600 px-3 py-1.5 text-xs font-semibold text-white shadow-sm transition hover:bg-indigo-700 disabled:cursor-not-allowed disabled:opacity-50"
                 >
+                  <svg viewBox="0 0 24 24" aria-hidden className="h-3.5 w-3.5" fill="none" stroke="currentColor" strokeWidth="2">
+                    <path d="M12 19V5" />
+                    <path d="m5 12 7-7 7 7" />
+                  </svg>
                   {busy ? t("Publishing…") : t("Publish v{n}", { n: currentVersion.number })}
                 </button>
               )
@@ -660,12 +669,9 @@ export default function BuilderClient({
 
       <main className="flex flex-col lg:h-[calc(100dvh-4rem)] lg:flex-row">
         <section className="flex h-[72vh] min-h-0 shrink-0 flex-col border-b border-slate-200 bg-white lg:h-auto lg:w-[430px] lg:border-b-0 lg:border-r">
-          <div className="flex items-center gap-2 border-b border-slate-100 px-4 py-3">
-            <span className="text-[10px] font-bold uppercase tracking-[0.16em] text-slate-400">
-              {t("Agents")}
-            </span>
-            <div className="flex min-w-0 flex-1 flex-wrap gap-1.5">
-              <span className="inline-flex items-center gap-1.5 rounded-full bg-indigo-600 px-2.5 py-1 text-[11px] font-semibold text-white">
+          <div className="border-b border-slate-100 px-4 py-2.5">
+            <div className="roster-scroll flex items-center gap-1.5 overflow-x-auto">
+              <span className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full bg-indigo-600 px-2.5 py-1 text-[11px] font-semibold text-white">
                 <span className="h-1.5 w-1.5 rounded-full bg-white/80" />
                 {t("Lead")}
               </span>
@@ -673,7 +679,7 @@ export default function BuilderClient({
                 <span
                   key={task.id}
                   title={`${task.capabilities.join(" · ")}`}
-                  className={`inline-flex max-w-[190px] items-center gap-1.5 rounded-full border px-2.5 py-1 text-[11px] font-medium ${
+                  className={`inline-flex max-w-[190px] shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full border px-2.5 py-1 text-[11px] font-medium ${
                     task.status === "running"
                       ? "border-indigo-200 bg-indigo-50 text-indigo-700"
                       : task.status === "succeeded"
@@ -766,11 +772,11 @@ export default function BuilderClient({
                   ) : null}
                   {tasks.length > 0 ? (
                     <span
-                      title={t("Serial execution")}
+                      title={t("Single writer")}
                       className="inline-flex items-center gap-1 rounded-full border border-slate-200 bg-white px-2 py-0.5 text-[10px] font-medium text-slate-500"
                     >
                       <span className="h-1.5 w-1.5 rounded-full bg-slate-400" />
-                      {t("Serial execution")} · {t("Single writer")}
+                      {t("Serial execution")}
                     </span>
                   ) : null}
                 </div>
@@ -798,12 +804,6 @@ export default function BuilderClient({
                           <div className="mb-1.5 flex items-center gap-2 px-1">
                             <span className="text-[10px] font-semibold uppercase tracking-[0.12em] text-slate-400">
                               {t("Worker tasks")}
-                            </span>
-                            <span className="text-[10px] text-slate-300">·</span>
-                            <span className="text-[10px] text-slate-400">
-                              {tasks.length === 1
-                                ? t("1 worker")
-                                : t("{count} workers", { count: tasks.length })}
                             </span>
                           </div>
                           <div className="flex flex-col gap-2">
@@ -890,7 +890,7 @@ export default function BuilderClient({
 
                                       {task.summary ? (
                                         <details
-                                          className="mt-2"
+                                          className="worker-summary mt-2"
                                           open={tasks.length <= 1 ? true : undefined}
                                         >
                                           <summary className="cursor-pointer text-[10px] font-semibold text-indigo-600">
