@@ -4,7 +4,7 @@
 
 **Status**: P0 本地实现完成并通过端到端验证；对话区重做（Milo 命名、折叠执行过程、worker 分支、状态点、版本卡内嵌对话框）已实现并完成真实 run 验证；待部署到 Railway + Postgres（当前本地预览：`http://localhost:3000`）。部署方式见 [Deploy](#deploy)。
 
-![Molecule home: minimal hero with 3D molecule](spikes/screenshots/final-home-milo-zh.png)
+![Molecule home: minimal Next.js-style landing](spikes/screenshots/final-home-milo-zh.png)
 
 ![Milo chat with collapsible execution and version card](spikes/screenshots/final-builder-milo-zh.png)
 
@@ -139,7 +139,7 @@ pnpm build && pnpm start
 
 > 以下为历史与当前验证记录；旧记录中的 `Lead` 是 Milo 的内部角色名，`Working Process` / worker lane 是旧版对话 UI，已被当前执行过程 UI 取代。
 
-- **首页重做（2026-12-27，当前）**：浅色简约 + 轻量 3D 分子轨道（Milo 核心球、三条轨道、浮动 v8 与 Postgres 卡片）；去掉品牌副标题、右上角标签、顶部说明条、`无需登录。`、应用区说明等文案；保留标题、输入表单、示例与「你的应用」；桌面端 3D 视觉，移动端隐藏；英文/中文与无横向溢出验证通过。
+- **首页重做（2026-12-27，当前）**：Next.js 风格浅色极简——白底、细网格、居中大标题、黑字 + 单一蓝色强调、扁平白色输入卡和应用卡片；**无黑色背景、无渐变光晕、无渐变文字/按钮、无 3D**；去掉品牌副标题、右上角标签、顶部说明条、`无需登录。`、应用区说明等文案；保留标题、输入表单、示例与「你的应用」；中英文与移动端无横向溢出验证通过。
 - **对话区重做（2026-12-27，当前）**：Milo 命名；默认折叠 `查看执行过程`，展开为 `收起执行过程`；左侧单竖线 + 每个 worker 一根横线，横线与名字后的状态点对齐；状态点绿/橙/红；worker 分支只展示目标、执行过程（实际工具调用，如写入应用）、总结；版本 v8 现有版本卡内嵌在 Milo 对话框内；移除旧 Working Process、worker 卡片、`1/2` 序号、`串行` 文案、聊天区工作流入口；真实 v8 run 与一次临时新应用 live run 验证（运行中橙色点、成功后折叠、版本卡、预览、工作流 Milo 节点、中英文）；临时项目已清理。
 - 生成：Lead → 动态 worker `Poll App Builder` → `commit_schema`（polls / options / votes）→ `write_app`；产出单文件 app。
 - 迭代：`Update the app: header gradient + emerald buttons` → 版本 2；schema 不变。
