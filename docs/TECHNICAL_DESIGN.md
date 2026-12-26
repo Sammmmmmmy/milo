@@ -1,0 +1,310 @@
+# 系统技术方案（Atoms Demo · 工作名 Molecule）
+
+> 状态：Draft for review  
+> 日期：2026-12-26  
+> 目标时长：6–8h（P0）  
+> 关联文档：[AGENT_ARCHITECTURE.md](./AGENT_ARCHITECTURE.md)（Agent 层设计）  
+> 当前代码状态：Next.js 16 空骨架 + Vercel AI SDK 依赖；两个 spike 已通过（`scripts/spike.mjs`、`scripts/spike-app.mjs`）；业务实现尚未开始。
+
+---
+
+## 1. 目标与范围
+
+构建一个可运行的 Atoms Demo：用户用自然语言描述需求，一个 **Lead Agent** 在运行时创建 **worker/sub-agent** 完成应用生成，最终产出**可交互、数据可持久化**的网页应用，并提供**公开部署链接**、**版本历史/回滚**、**生成应用自带数据库**。
+
+硬约束（来自用户决策）：
+
+- 无登录/注册；不实现 AI 自检/QA Agent。
+- 必须实现：公开链接、版本历史/回滚、生成应用自带真实数据库。
+- 部署在 Vercel 默认域名 `*.vercel.app`，无自定义域名。
+- 使用 DeepSeek 生成；Lead 动态创建 worker，不写死 Emma/Bob/Alex 等角色。
+- 目标 6–8h；当前范围偏大，只做 P0（见 §12）。
+
+非目标（P0 之外）：Plan 卡片审批、队列、@mention、Team Mode 开关、Iris/Sarah/Adrian、Sync database、多输出类型、AI QA。
+
+---
+
+## 2. 设计原则与参考
+
+| 原则 | 说明 | 参考来源 |
+|---|---|---|
+| Manager-as-Tool（Lead 保持控制） | Lead 通过调用 worker 工具委派，而不是把控制权交给子 Agent（handoff） | OpenAI Agents SDK 的 manager pattern |
+| 单写者 | 同一时刻只允许一个 worker 写代码/schema，其他 agent 只读/分析 | Cognition《Multi-Agents: What's Actually Working》 |
+| Orchestrator-worker + 隔离上下文 | Lead 拆解任务并创建子 Agent，每个子 Agent 有独立上下文 | Anthropic 多 Agent 研究系统 |
+| Artifact 交接 | 子 Agent 产物写入外部 artifact，只把引用交回 Lead，避免传话 | Anthropic 多 Agent 研究系统 |
+| Fresh agent per call + 有界任务 | 每次委派新建 worker，不跨调用保留上下文，任务要有明确边界 | Claude Code subagents、Vercel AI SDK 课程 |
+| 能力目录 + 最小权限 | worker 只能从固定 capability 目录选择工具，写工具严格受限 | 安全最小权限原则 |
+| 无状态进程 / 环境变量配置 / 后端服务独立 | 服务端不依赖本地文件、密钥走 env、DB 作为独立后端 | Twelve-Factor App |
+| 只增不改的 schema（expand-contract） | schema 只新增表/列，不 drop/rename/改类型，回滚代码不回滚数据 | 数据库演进 best practice |
+| 乐观并发/原子计数 | 投票计数等热点数据用原子递增或独立行，避免整行覆盖丢更新 | 数据一致性原则 |
+| 沙箱不可信代码 | 生成代码运行在 iframe sandbox + CSP + 无 same-origin，数据经受控 API | Web 安全 / 最小权限 |
+| 单文件应用 + 注入 SDK | 生成物是无外部依赖的单文件 HTML，持久化走注入 SDK | 与 Tinykit 思路一致，但强约束 |
+
+---
+
+## 3. 总体架构
+
+```
+浏览器
+ ├── 构建台（chat + 动态 roster + 预览 + code/data/versions）
+ │      │  SSE 流式
+ │      ▼
+ ├── 预览 iframe（sandbox="allow-scripts"，无 allow-same-origin）
+ │      │  postMessage
+ │      ▼
+ └── 公开应用页 /p/[id]（读 published_version，同样注入 SDK）
+        │
+Next.js（Vercel Hobby, Node 22）
+ ├── Agent 运行时（ToolLoopAgent：Lead → 动态 worker）
+ │     └─ 工具：read_state / spawn_worker / artifact / schema / app / data
+ ├── Data API（服务端，按 schema 校验，参数化 SQL）
+ ├── 迁移运行器（additive migrations）
+ └── 版本/发布服务
+        │
+Postgres（Neon）
+ ├── platform schema：projects / messages / versions / agent_runs /
+ │                     agent_tasks / agent_events / artifacts / schema_migrations
+ └── app_<id> schema × N：生成应用的业务表（只增）
+        │
+DeepSeek API（deepseek-v4-pro / deepseek-flash）
+```
+
+关键点：**一个 Next.js 应用**跑在 Vercel；**一个 Neon Postgres** 承载平台表和每个应用的独立 schema；生成应用是**单文件 HTML**，在**沙箱 iframe** 内运行，通过注入的 `window.Molecule.db` SDK 访问数据，SDK 通过 `postMessage` 桥接到服务端 Data API。
+
+---
+
+## 4. 技术栈
+
+| 层 | 选型 | 理由 |
+|---|---|---|
+| 框架 | Next.js 16 App Router + React 19 + TS | 已在跑，Vercel 原生 |
+| 样式 | Tailwind 4 | 已有脚手架 |
+| Agent 运行时 | Vercel AI SDK 7 `ToolLoopAgent` + `@ai-sdk/deepseek` | DeepSeek 原生支持、流式/工具循环、子 Agent 委派；已通过 spike |
+| 校验 | `parse5`（HTML）+ `acorn`（JS AST） | 结构校验，非正则 |
+| 数据库 | Neon Postgres（serverless 驱动/连接池） | Vercel 友好，multi-schema |
+| 身份 | 匿名浏览器 ID（first-party cookie） | 无登录约束 |
+| 部署 | Vercel Hobby，Node 22，`maxDuration=300` | 约束 |
+
+不采用：OpenAI Agents SDK（DeepSeek 兼容需额外验证，OpenAI 倾向强）、Mastra/LangGraph/Inngest（重）、CrewAI/AutoGen/ADK（Python/角色固定）、Tinykit（Svelte/PocketBase、early alpha、无动态 worker）——均已在 [AGENT_ARCHITECTURE.md](./AGENT_ARCHITECTURE.md) §3 论证。
+
+---
+
+## 5. 数据层
+
+### 5.1 Multi-schema 多租户
+
+- `platform`（默认 schema）保存平台数据。
+- 每个生成的应用一个 schema：`app_<project_id>`，业务表只增不改。
+- 理由：隔离清晰、迁移简单；Neon 对 schema 数量友好（demo 规模）。
+- 备选（讨论过并拒绝）：每应用一个数据库（Neon 成本/管理重）；JSONB 大宽表（失去结构校验）。
+
+### 5.2 平台表（platform schema）
+
+| 表 | 关键字段 | 说明 |
+|---|---|---|
+| projects | id, name, browser_id, current_version_id, published_version_id, schema_revision, timestamps | 一个生成应用 = 一个 project |
+| messages | id, project_id, role, content, created_at | 对话历史 |
+| versions | id, project_id, number, html, schema_snapshot jsonb, summary, parent_version_id, source_run_id, created_at | 代码快照 |
+| agent_runs | id, project_id, status, input_message_id, started/finished_at, usage jsonb, error | 一次用户请求 |
+| agent_tasks | id, run_id, parent_task_id, role_title, capabilities jsonb, worker_spec jsonb, status, result jsonb, usage jsonb | 一个 worker 任务 |
+| agent_events | id, run_id, task_id, seq, type, payload jsonb, created_at | Working Process 流式/回放 |
+| artifacts | id, project_id, run_id, task_id, kind, content, created_at | worker 产物 |
+| schema_migrations | version, app_id, statement, applied_at | additive 迁移审计 |
+
+### 5.3 生成应用 schema（app_<id>）
+
+- 每张业务表自动追加 `id text/整数 PK` 与 `created_at timestamptz`。
+- 允许列类型：`text / integer / number / boolean / timestamp`。
+- **只增不改**：允许 `CREATE TABLE`、`ALTER TABLE ADD COLUMN`；禁止 drop/rename/类型变更（要改就新加列，应用继续读旧列）。
+- `commit_schema` 校验：表名/列名正则、保留字（id/created_at）、保留表名（users/teams/accounts/sessions 等）、列数/表数上限、无 FK。
+- 迁移运行器：把“目标 schema”与已应用迁移 diff，生成并顺序执行 additive DDL，事务内写入 `schema_migrations`；幂等。
+
+### 5.4 Data API 与 SDK 桥
+
+生成应用在 iframe 内**没有同源权限**（不用 `allow-same-origin`），因此：
+
+- 应用代码只调用注入的 `window.Molecule.db`（`list / get / insert / update / delete / count / increment`）。
+- SDK 把调用封装成 `postMessage` 发给父页面（我们可信的 Next.js 页面）。
+- 父页面校验消息来源与频率后，请求服务端 `/api/apps/[id]/data`。
+- 服务端**再次校验**：表名/列名是否在已提交 schema 内、参数化 SQL、行数/频率限额、类型转换；应用无数据库凭证、无任意 SQL。
+
+`increment(table, id, column, delta)` 为投票计数提供原子递增，避免 spike 中“整行覆盖丢更新”的问题（见 §15 风险 3）。
+
+---
+
+## 6. Agent 运行时
+
+完整设计见 [AGENT_ARCHITECTURE.md](./AGENT_ARCHITECTURE.md) §4。这里只记接口与运行契约：
+
+- **Lead**（唯一固定 Agent）：工具只有 `read_state / spawn_worker / finish`；不能写代码/schema。
+- **Worker**（每次 fresh `ToolLoopAgent`）：由 Lead 生成 `WorkerSpec`：
+  ```ts
+  { role_title, objective, instructions, capabilities, input_artifact_ids?, include_current_app?, model_profile? }
+  ```
+- **能力目录 → 工具**：
+  | capability | 工具 |
+  |---|---|
+  | read | read_state, read_artifact |
+  | artifact | save_artifact |
+  | schema | commit_schema（只增校验） |
+  | app | write_app（结构校验 + 建版本） |
+  | data | query_app_data（只读，P1） |
+- **单写者**：`schema`/`app` 能力同一时刻只能有一个 worker 持有；用 DB 行锁/标志实现；默认串行，P0 不做并行写。
+- **上下文隔离**：worker 只看「平台安全提示 + WorkerSpec 指令 + 项目快照 + 显式传入的 artifact」，不含完整聊天史。
+- **预算**：Lead 最多 4 worker；每个 worker ≤6 steps；run ≤240s；token 上限；DeepSeek thinking 关闭（已验证）。
+- **流式**：`agent.stream()` + `createAgentUIStreamResponse`/`pipeAgentUIStreamToResponse` 输出 UI 事件；`agent_events` 落库供回放。
+- 两个 spike 已通过：设计委派（`scripts/spike.mjs`）、完整应用生成（`scripts/spike-app.mjs`）；结果与发现见 [AGENT_ARCHITECTURE.md](./AGENT_ARCHITECTURE.md) §5.6/5.7。
+
+---
+
+## 7. 应用生成与运行时
+
+### 7.1 `write_app` 校验流水线（确定性，非 AI QA）
+
+1. HTML 解析（`parse5`）：完整文档、`<script>`、资源属性。
+2. 内联脚本 AST（`acorn`）：语法错误拒绝；禁止 `eval`/`new Function`/`fetch`/`XMLHttpRequest`/`WebSocket`/`localStorage`/`sessionStorage`/`indexedDB`/`parent`/`top` 等。
+3. 资源检查：禁止外链 script/style/媒体/CSS `@import`。
+4. SDK 对齐：静态提取 `Molecule.db.<method>('table')`，表名须在 schema 内（动态表名交给运行时 Data API 兜底）。
+5. 尺寸/长度限制。
+6. 失败返回结构化 `errors`，worker 修复后重试；全部通过才建 version。
+
+### 7.2 沙箱与 SDK
+
+- 预览/公开页用 `sandbox="allow-scripts"`（**不加** `allow-same-origin`、`allow-top-navigation`、`allow-popups`）。
+- 响应头加 CSP；iframe 用 `srcdoc` 注入 HTML + SDK 脚本。
+- SDK 只暴露 `window.Molecule.db`；数据经 postMessage 桥接到服务端 Data API。
+- 生成应用无 npm、无后端、无任意网络。
+
+### 7.3 预览 vs 公开
+
+- **预览**：显示 `current_version`（草稿）；在构建台内。
+- **公开**：`/p/[projectId]` 显示 `published_version`，匿名可访问；同样注入 SDK、共享全局数据。
+
+---
+
+## 8. 版本、发布、回滚
+
+- 每次 `write_app` 成功 → `versions` 新增一行，`number` 递增，`current_version_id` 指向它。
+- **发布**是用户动作：`published_version_id := current_version_id`（后续改动再点“Update”）。对齐 Atoms 的 Publish/Update 语义。
+- **回滚只回代码**：把 `current_version_id`（可选 `published_version_id`）指回旧版本。**不回滚 schema/数据**——因为 schema 只增不改，旧代码读新列无碍；仅当旧版本 schema 落后于当前 schema 时给出提示（P1 再考虑 Sync database）。
+
+---
+
+## 9. 身份与安全
+
+- **无登录**：构建台用 first-party cookie 里的匿名 `browser_id`（UUID）作为“所有权”，用于区分谁的项目；公开页任何人均可看。
+- 生成应用的数据是**全局共享**的（符合“无账号、团队共享数据”）；如需“每浏览器一票”，由宿主注入匿名 ID，SDK 在服务端按 `(poll, browser_id)` 去重（可配）。
+- **威胁模型与缓解**：
+  - 生成代码不可信 → sandbox + CSP + 无 same-origin + Data API 白名单。
+  - 越权/滥用 → 频率限制、行数/大小限制、token 预算。
+  - 密钥泄露 → 密钥只存服务端 env，客户端只拿匿名 ID。
+  - 数据注入 → 参数化 SQL + 类型/表/列白名单。
+- 明确限制：匿名 cookie 不是真正的鉴权；清除 cookie 会失去编辑权（demo 可接受，文档注明）。
+
+---
+
+## 10. API 与数据流
+
+| 端点 | 说明 |
+|---|---|
+| `POST /api/projects` | 新建 project（携带匿名 browser_id） |
+| `GET /api/projects/[id]` | project 元数据 + versions |
+| `POST /api/projects/[id]/chat` (SSE) | 发起生成，流式返回 agent_events |
+| `GET /api/projects/[id]/runs/[runId]` | 回放一次 run |
+| `POST /api/apps/[id]/data` | Data API（SDK 桥调用，schema 校验） |
+| `POST /api/projects/[id]/publish` | 设置 published_version_id |
+| `POST /api/projects/[id]/rollback` | 回滚代码指针 |
+| `GET /p/[id]` | 公开应用页（读 published_version） |
+| `GET /p/[id]/versions` | 公开版本历史（只读） |
+
+---
+
+## 11. UI/UX
+
+- 构建台：左侧 chat；右侧 Preview / Code / Data / Versions 四面板。
+- Chat 中显示 **Lead** 与每个被创建 worker 的**动态角色标签**（不是固定名单）；worker 发言带 Working Process/活动卡片（步骤、工具调用）。
+- `write_app` 成功 → **Version card**（Preview / 版本历史 / 回滚 / 发布）。
+- `commit_schema` → Data 面板展示表结构。
+- 对齐 Atoms 的交互语义（活动卡、版本卡、Working Process），但 roster 是运行时动态生成的。
+
+---
+
+## 12. 6–8h 交付范围
+
+**P0（必做）**：平台表 + multi-schema + 迁移运行器；Lead/动态 worker runtime；capability 目录；单写者；`write_app` 结构校验；数据 API + SDK 桥；无登录匿名 ID；版本/发布/回滚；动态 roster + 活动卡 + 版本卡 + 预览四面板；Vercel + Neon 部署；5 个真实 prompt 的 smoke。
+
+**P1（有余力）**：`data` 只读 worker；只读 worker 并行；Plan 卡片/队列/Stop；模型选择；Sync database；AI 用量账单页。
+
+**明确不做**：QA/自检、Iris/Sarah/Adrian、多输出类型、Import/Export。
+
+**风险应对**：若超时，先砍到「Lead + 一个 builder worker（read+schema+app）」的单 worker 路径，再砍活动卡细节；**不砍单写者、能力目录、沙箱**。
+
+---
+
+## 13. 非功能需求
+
+- 延迟：P0 单 run ≤240s（Vercel `maxDuration=300`）；spike 全量生成 78s，留余量。
+- 成本：记录每个 run/task 的 `usage`；DeepSeek flash 给只读 worker、pro 给 Lead/写代码 worker；上限可配。
+- 可观测：`agent_events` 落库；SSE 实时；错误回传 worker/Lead；关键路径日志。
+- 可恢复：无状态服务端，状态全在 Postgres；serverless 重试幂等（迁移、版本创建均幂等）。
+
+---
+
+## 14. 测试与验收
+
+1. 新应用 / 修改 / 问答三种请求产生不同数量 worker，而非固定序列。
+2. 只读 worker 无法调写工具；worker 无法 spawn；写工具同一时刻只有一个。
+3. artifact 可被 Lead 取回并传给下一个 worker；version 只由 `write_app` 产生。
+4. 刷新后 run/task/event/artifact/version 仍在；应用数据在 `app_<id>` 持久化；公开页无痕可访问。
+5. 至少 5 个真实 prompt 通过；记录延迟/token/失败。
+6. 无登录、无 AI QA；回滚只回代码不回数据。
+7. Playwright e2e：构建台、预览、公开页、版本、回滚、数据持久化。
+
+---
+
+## 15. 评审（自评）
+
+### 强项
+
+1. 需求全覆盖且技术路线已被两个 spike 验证（DeepSeek + ToolLoopAgent + 动态 worker + 单文件 app + mock 运行）。
+2. 安全边界清晰：沙箱 + CSP + 无 same-origin + Data API 白名单 + 参数化 SQL，生成代码拿不到凭证/任意 SQL。
+3. schema 只增不改 + 代码回滚不回数据，规避了回滚丢数据。
+4. 无状态、Vercel/Neon 友好，符合 serverless 约束。
+
+### 风险与弱项
+
+1. **6–8h 非常紧**：动态多 Agent + 平台 + UI + 部署，可能超时。缓解：单 worker 降级、砍 P1、先做最小闭环。
+2. **匿名 ID 不是鉴权**：清 cookie 丢编辑权；公开链接任何浏览器可看（这是“公开部署”的必然）。需明确这是可接受的产品语义。
+3. **数据一致性**：spike 里 `options/votes` 用 JSON 字符串存同一行，整行更新会丢并发投票。缓解：SDK 提供 `increment` 原子计数，或拆 `votes` 表；需在 P0 定。
+4. **one-vote 语义未定**：Lead 生成摘要宣称 “one vote per poll”，代码未实现。需要产品决定（匿名浏览器 ID 去重 vs 允许重复）。
+5. **write_app 校验目前是正则**：正式版必须上 parse5/acorn；即便加了，静态校验也不能保证“功能正确”，需要手动/Playwright smoke，不冒充自动 QA。
+6. **DeepSeek 延迟/工具调用稳定性**：已通过 spike；但复杂生成可能逼近 300s，需预算 + 可中止 + 降级。
+7. **multi-schema 规模**：每个应用一个 schema，demo 无碍；长期要评估 Neon 的 schema/连接上限。
+8. **Lead 摘要可能“过度承诺”**：模型可能声称未实现的功能。缓解：最终回复模板要求“只陈述已提交的版本/schema/能力”，可做确定性校验。
+9. **回滚与 schema 漂移**：只回代码，若新代码依赖新列而回滚到旧代码，旧代码读旧列仍可，但数据是“后来写的”可能缺新列值；P0 用提示处理，P1 才做 Sync database。
+10. **公开页共享数据 + 无鉴权**：任何人都能写公开应用的数据。这是“无登录 + 公开部署 + 共享数据”的权衡，demo 接受，需注明。
+
+### 需要用户确认的决策
+
+1. one-vote 语义：匿名浏览器 ID 去重（推荐）还是允许重复投。
+2. 数据模型：投票计数用 `increment`（推荐）还是拆表。
+3. 匿名 ID 所有权：清 cookie 丢编辑权是否可接受。
+4. 产品名（Molecule 为工作名，待定）与公开 URL 前缀。
+5. P0 优先级确认：Plan 卡片/队列等一律后置。
+6. Vercel / Neon 账号与最终部署时间。
+
+---
+
+## 16. 参考
+
+- OpenAI Agents SDK：manager / agents-as-tools — https://openai.github.io/openai-agents-js/guides/multi-agent
+- Cognition：single-writer 结论 — https://cognition.com/blog/multi-agents-working ；https://cognition.com/blog/dont-build-multi-agents
+- Anthropic：多 Agent 研究系统 / building effective agents — https://www.anthropic.com/research/multi-agent-research-system ；https://www.anthropic.com/engineering/building-effective-agents
+- Vercel AI SDK / ToolLoopAgent / 子 Agent 委派 — https://vercel.com/docs/ai-sdk ；https://vercel.com/academy/llms-full.txt
+- Claude Code subagents（隔离上下文/深度限制） — https://code.claude.com/docs/en/sub-agents
+- Claude Managed Agents（create_agent/send_to_agent） — https://platform.claude.com/cookbook/managed-agents-cma-plan-big-execute-small
+- Tinykit（最接近的开源 app builder 参考） — https://github.com/tinykit-studio/tinykit
+- Bolt.diy / Open Lovable（参考，未采用） — https://github.com/stackblitz-labs/bolt.diy ；https://github.com/firecrawl/open-lovable
+- Mastra / Inngest AgentKit（对比后未采用） — https://mastra.ai/docs/subagents ；https://agentkit.inngest.com
+- DeepSeek API / tool calls — https://api-docs.deepseek.com/guides/tool_calls/
+- Twelve-Factor App — https://12factor.net

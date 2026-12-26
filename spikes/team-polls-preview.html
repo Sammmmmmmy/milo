@@ -1,0 +1,819 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Team Polls</title>
+<style>
+  :root {
+    --bg: #f4f6fb;
+    --card: #ffffff;
+    --text: #1f2937;
+    --muted: #6b7280;
+    --accent: #4f46e5;
+    --accent-hover: #4338ca;
+    --border: #e5e7eb;
+    --danger: #dc2626;
+    --green: #059669;
+    --radius: 14px;
+    --shadow: 0 1px 3px rgba(0,0,0,.08), 0 8px 24px rgba(0,0,0,.05);
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+    background: var(--bg);
+    color: var(--text);
+    line-height: 1.5;
+    -webkit-font-smoothing: antialiased;
+  }
+  .container {
+    max-width: 760px;
+    margin: 0 auto;
+    padding: 24px 16px 64px;
+  }
+  header {
+    text-align: center;
+    margin-bottom: 28px;
+  }
+  header h1 {
+    font-size: 2rem;
+    margin: 0 0 4px;
+    letter-spacing: -0.02em;
+  }
+  header p {
+    margin: 0;
+    color: var(--muted);
+  }
+  .card {
+    background: var(--card);
+    border-radius: var(--radius);
+    box-shadow: var(--shadow);
+    padding: 22px;
+    margin-bottom: 20px;
+    border: 1px solid var(--border);
+  }
+  .section-title {
+    font-size: 1.15rem;
+    font-weight: 700;
+    margin: 0 0 14px;
+  }
+  label {
+    display: block;
+    font-weight: 600;
+    font-size: .9rem;
+    margin-bottom: 6px;
+  }
+  input[type="text"] {
+    width: 100%;
+    padding: 11px 12px;
+    border: 1px solid var(--border);
+    border-radius: 9px;
+    font-size: 1rem;
+    transition: border-color .15s, box-shadow .15s;
+  }
+  input[type="text"]:focus {
+    outline: none;
+    border-color: var(--accent);
+    box-shadow: 0 0 0 3px rgba(79,70,229,.15);
+  }
+  .option-row {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin-bottom: 10px;
+  }
+  .option-row input { flex: 1; }
+  .remove-btn {
+    background: #fee2e2;
+    color: var(--danger);
+    border: none;
+    border-radius: 8px;
+    width: 38px;
+    height: 38px;
+    font-size: 1.1rem;
+    cursor: pointer;
+    display: grid;
+    place-items: center;
+    transition: background .15s;
+  }
+  .remove-btn:hover { background: #fecaca; }
+  .remove-btn:disabled { opacity: .4; cursor: not-allowed; }
+  .btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    padding: 11px 16px;
+    border: none;
+    border-radius: 9px;
+    font-size: .95rem;
+    font-weight: 600;
+    cursor: pointer;
+    transition: background .15s, transform .05s, opacity .15s;
+  }
+  .btn:active { transform: translateY(1px); }
+  .btn-primary { background: var(--accent); color: #fff; }
+  .btn-primary:hover { background: var(--accent-hover); }
+  .btn-secondary {
+    background: #eef0f5;
+    color: var(--text);
+  }
+  .btn-secondary:hover { background: #e2e5ee; }
+  .btn:disabled { opacity: .5; cursor: not-allowed; }
+  .btn-full { width: 100%; }
+  .btn-sm { padding: 8px 12px; font-size: .85rem; border-radius: 7px; }
+  .error {
+    background: #fef2f2;
+    color: var(--danger);
+    padding: 10px 14px;
+    border-radius: 9px;
+    font-size: .9rem;
+    margin-top: 12px;
+    display: none;
+  }
+  .error.visible { display: block; }
+  .poll-item {
+    border-radius: 12px;
+    padding: 16px 18px;
+    background: #fafbfe;
+    border: 1px solid var(--border);
+    margin-bottom: 14px;
+    transition: box-shadow .15s;
+  }
+  .poll-item:hover { box-shadow: var(--shadow); }
+  .poll-question {
+    font-weight: 700;
+    font-size: 1.05rem;
+    margin: 0 0 4px;
+  }
+  .poll-meta {
+    font-size: .82rem;
+    color: var(--muted);
+    margin-bottom: 12px;
+  }
+  .option-vote {
+    width: 100%;
+    text-align: left;
+    background: #fff;
+    border: 1px solid var(--border);
+    border-radius: 9px;
+    padding: 10px 14px;
+    margin-bottom: 8px;
+    cursor: pointer;
+    font-size: .95rem;
+    transition: border-color .15s, background .15s;
+    position: relative;
+    overflow: hidden;
+  }
+  .option-vote:hover { border-color: var(--accent); background: #f8f8ff; }
+  .option-vote.selected {
+    border-color: var(--accent);
+    background: #eef2ff;
+  }
+  .option-vote.results {
+    cursor: default;
+    background: #fff;
+  }
+  .option-vote .bar {
+    position: absolute;
+    left: 0;
+    top: 0;
+    bottom: 0;
+    background: rgba(79,70,229,.12);
+    border-radius: 9px;
+    transition: width .4s ease;
+    z-index: 0;
+  }
+  .option-vote .content {
+    position: relative;
+    z-index: 1;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+  }
+  .option-vote .label { font-weight: 600; }
+  .option-vote .count {
+    font-size: .82rem;
+    color: var(--muted);
+    white-space: nowrap;
+  }
+  .option-vote .count strong { color: var(--text); }
+  .vote-note {
+    font-size: .85rem;
+    color: var(--green);
+    margin-top: 8px;
+    font-weight: 600;
+  }
+  .empty {
+    text-align: center;
+    color: var(--muted);
+    padding: 28px 12px;
+  }
+  .tabs {
+    display: flex;
+    gap: 8px;
+    margin-bottom: 18px;
+  }
+  .tab {
+    flex: 1;
+    padding: 10px;
+    border-radius: 9px;
+    border: 1px solid var(--border);
+    background: #fff;
+    font-weight: 600;
+    cursor: pointer;
+    color: var(--muted);
+    transition: all .15s;
+  }
+  .tab.active {
+    background: var(--accent);
+    color: #fff;
+    border-color: var(--accent);
+  }
+  .add-option-row {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin-bottom: 14px;
+  }
+  .refresh-row {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    margin-bottom: 14px;
+  }
+  .badge {
+    display: inline-block;
+    background: #eef2ff;
+    color: var(--accent);
+    border-radius: 999px;
+    padding: 2px 10px;
+    font-size: .75rem;
+    font-weight: 700;
+    margin-left: 6px;
+  }
+</style>
+<script>
+(function () {
+  var KEY = "molecule-spike-db-v1";
+  var store = null;
+  try {
+    store = JSON.parse(localStorage.getItem(KEY) || "null");
+  } catch (e) {
+    store = null;
+  }
+
+  function nowMinusMinutes(minutes) {
+    return new Date(Date.now() - minutes * 60000).toISOString();
+  }
+
+  function seed() {
+    return {
+      polls: [
+        {
+          id: "seed_poll_lunch",
+          created_at: nowMinusMinutes(18),
+          question: "Where should the team lunch be?",
+          options: JSON.stringify(["Pizza", "Sushi", "Tacos", "Salad"]),
+          votes: JSON.stringify([4, 3, 2, 1]),
+          total_votes: 10,
+        },
+        {
+          id: "seed_poll_sync",
+          created_at: nowMinusMinutes(73),
+          question: "Which day works best for the next team sync?",
+          options: JSON.stringify(["Monday", "Wednesday", "Friday"]),
+          votes: JSON.stringify([2, 5, 1]),
+          total_votes: 8,
+        },
+        {
+          id: "seed_poll_feature",
+          created_at: nowMinusMinutes(240),
+          question: "Which feature should we build next?",
+          options: JSON.stringify(["Dark mode", "Export CSV", "Comments"]),
+          votes: JSON.stringify([6, 2, 3]),
+          total_votes: 11,
+        },
+      ],
+    };
+  }
+
+  if (!store) {
+    store = seed();
+    localStorage.setItem(KEY, JSON.stringify(store));
+  }
+
+  function save() {
+    localStorage.setItem(KEY, JSON.stringify(store));
+  }
+
+  function tableRows(table) {
+    if (!store[table]) store[table] = [];
+    return store[table];
+  }
+
+  function clone(value) {
+    return JSON.parse(JSON.stringify(value));
+  }
+
+  function newId() {
+    if (window.crypto && window.crypto.randomUUID) return "row_" + window.crypto.randomUUID();
+    return "row_" + Date.now().toString(36) + "_" + Math.random().toString(36).slice(2);
+  }
+
+  function matches(row, where) {
+    if (!where) return true;
+    return Object.keys(where).every(function (key) {
+      return row[key] === where[key];
+    });
+  }
+
+  var db = {
+    list: async function (table, options) {
+      options = options || {};
+      var rows = clone(tableRows(table)).filter(function (row) {
+        return matches(row, options.where);
+      });
+      if (options.order) {
+        var entries = Object.entries(options.order);
+        if (entries.length) {
+          var field = entries[0][0];
+          var dir = entries[0][1] === "desc" ? -1 : 1;
+          rows.sort(function (a, b) {
+            if (a[field] === b[field]) return 0;
+            return (a[field] < b[field] ? -1 : 1) * dir;
+          });
+        }
+      }
+      if (typeof options.limit === "number") rows = rows.slice(0, options.limit);
+      return rows;
+    },
+
+    get: async function (table, id) {
+      var row = tableRows(table).find(function (item) {
+        return item.id === id;
+      });
+      return row ? clone(row) : null;
+    },
+
+    insert: async function (table, values) {
+      var rows = tableRows(table);
+      var row = Object.assign({}, clone(values), {
+        id: newId(),
+        created_at: new Date().toISOString(),
+      });
+      rows.push(row);
+      save();
+      return clone(row);
+    },
+
+    update: async function (table, id, patch) {
+      var rows = tableRows(table);
+      var row = rows.find(function (item) {
+        return item.id === id;
+      });
+      if (!row) throw new Error("Row not found: " + table + "/" + id);
+      Object.assign(row, clone(patch), { id: row.id, created_at: row.created_at });
+      save();
+      return clone(row);
+    },
+
+    delete: async function (table, id) {
+      var rows = tableRows(table);
+      var index = rows.findIndex(function (item) {
+        return item.id === id;
+      });
+      if (index === -1) throw new Error("Row not found: " + table + "/" + id);
+      rows.splice(index, 1);
+      save();
+      return true;
+    },
+
+    count: async function (table, options) {
+      return (await db.list(table, options)).length;
+    },
+  };
+
+  window.Molecule = { db: db, __spike: true };
+})();
+
+</script>
+</head>
+<body>
+<div class="container">
+  <header>
+    <h1>🗳️ Team Polls</h1>
+    <p>Ask a question, gather votes, see results live — no sign-in needed.</p>
+  </header>
+
+  <div class="tabs">
+    <button class="tab active" data-tab="polls">Polls</button>
+    <button class="tab" data-tab="create">Create Poll</button>
+  </div>
+
+  <!-- CREATE PANEL -->
+  <div id="panel-create" style="display:none;">
+    <div class="card">
+      <h2 class="section-title">Create a new poll</h2>
+      <label for="question">Question</label>
+      <input type="text" id="question" placeholder="e.g. Where should we go for lunch?" maxlength="200">
+
+      <div style="margin-top:16px;">
+        <label>Answer options (2–4)</label>
+        <div id="options-container">
+          <div class="option-row">
+            <input type="text" class="option-input" placeholder="Option 1" maxlength="120">
+            <button class="remove-btn" title="Remove option" disabled>×</button>
+          </div>
+          <div class="option-row">
+            <input type="text" class="option-input" placeholder="Option 2" maxlength="120">
+            <button class="remove-btn" title="Remove option" disabled>×</button>
+          </div>
+        </div>
+        <div class="add-option-row">
+          <button class="btn btn-secondary btn-sm" id="add-option" type="button">+ Add option</button>
+        </div>
+      </div>
+
+      <div class="error" id="create-error"></div>
+
+      <button class="btn btn-primary btn-full" id="create-poll" style="margin-top:16px;">Create Poll</button>
+    </div>
+    <button class="btn btn-secondary btn-full" id="back-to-polls">← Back to polls</button>
+  </div>
+
+  <!-- POLLS PANEL -->
+  <div id="panel-polls">
+    <div class="refresh-row">
+      <h2 class="section-title" style="margin:0;">All polls <span class="badge" id="poll-count">0</span></h2>
+      <button class="btn btn-secondary btn-sm" id="refresh">↻ Refresh</button>
+    </div>
+    <div id="polls-list"></div>
+  </div>
+</div>
+
+<script>
+(function () {
+  "use strict";
+
+  var db = window.Molecule.db;
+  var MIN_OPTIONS = 2;
+  var MAX_OPTIONS = 4;
+
+  // ---- State ----
+  var polls = [];
+  var loading = false;
+
+  // ---- DOM refs ----
+  var tabs = document.querySelectorAll(".tab");
+  var panelCreate = document.getElementById("panel-create");
+  var panelPolls = document.getElementById("panel-polls");
+  var questionInput = document.getElementById("question");
+  var optionsContainer = document.getElementById("options-container");
+  var addOptionBtn = document.getElementById("add-option");
+  var createPollBtn = document.getElementById("create-poll");
+  var createError = document.getElementById("create-error");
+  var backToPollsBtn = document.getElementById("back-to-polls");
+  var pollsList = document.getElementById("polls-list");
+  var pollCount = document.getElementById("poll-count");
+  var refreshBtn = document.getElementById("refresh");
+
+  // ---- Tab switching ----
+  function switchTab(tab) {
+    tabs.forEach(function (t) {
+      t.classList.toggle("active", t.dataset.tab === tab);
+    });
+    panelCreate.style.display = tab === "create" ? "block" : "none";
+    panelPolls.style.display = tab === "polls" ? "block" : "none";
+    if (tab === "polls") loadPolls();
+  }
+
+  tabs.forEach(function (t) {
+    t.addEventListener("click", function () {
+      switchTab(t.dataset.tab);
+    });
+  });
+
+  backToPollsBtn.addEventListener("click", function () {
+    switchTab("polls");
+  });
+
+  // ---- Option rows ----
+  function optionCount() {
+    return optionsContainer.querySelectorAll(".option-row").length;
+  }
+
+  function syncRemoveButtons() {
+    var rows = optionsContainer.querySelectorAll(".option-row");
+    rows.forEach(function (row) {
+      var btn = row.querySelector(".remove-btn");
+      btn.disabled = optionCount() <= MIN_OPTIONS;
+    });
+  }
+
+  function addOptionRow(value) {
+    if (optionCount() >= MAX_OPTIONS) return false;
+    var row = document.createElement("div");
+    row.className = "option-row";
+    var input = document.createElement("input");
+    input.type = "text";
+    input.className = "option-input";
+    input.placeholder = "Option " + (optionCount() + 1);
+    input.maxLength = 120;
+    if (value) input.value = value;
+    var btn = document.createElement("button");
+    btn.className = "remove-btn";
+    btn.title = "Remove option";
+    btn.textContent = "×";
+    btn.addEventListener("click", function () {
+      if (optionCount() > MIN_OPTIONS) {
+        row.remove();
+        syncRemoveButtons();
+      }
+    });
+    row.appendChild(input);
+    row.appendChild(btn);
+    optionsContainer.appendChild(row);
+    syncRemoveButtons();
+    return true;
+  }
+
+  addOptionBtn.addEventListener("click", function () {
+    if (!addOptionRow("")) {
+      setError("You can add at most " + MAX_OPTIONS + " options.");
+    }
+  });
+
+  // wire existing remove buttons
+  optionsContainer.querySelectorAll(".remove-btn").forEach(function (btn) {
+    btn.addEventListener("click", function () {
+      if (optionCount() > MIN_OPTIONS) {
+        btn.closest(".option-row").remove();
+        syncRemoveButtons();
+      }
+    });
+  });
+
+  function getOptionValues() {
+    var vals = [];
+    optionsContainer.querySelectorAll(".option-input").forEach(function (inp) {
+      var v = inp.value.trim();
+      if (v.length > 0) vals.push(v);
+    });
+    return vals;
+  }
+
+  function setError(msg) {
+    if (msg) {
+      createError.textContent = msg;
+      createError.classList.add("visible");
+    } else {
+      createError.classList.remove("visible");
+    }
+  }
+
+  // ---- Create poll ----
+  createPollBtn.addEventListener("click", async function () {
+    var question = questionInput.value.trim();
+    var options = getOptionValues();
+
+    if (!question) {
+      setError("Please enter a question.");
+      return;
+    }
+    if (options.length < MIN_OPTIONS || options.length > MAX_OPTIONS) {
+      setError("Please provide between " + MIN_OPTIONS + " and " + MAX_OPTIONS + " answer options.");
+      return;
+    }
+    // check for duplicates
+    var unique = new Set(options.map(function (o) { return o.toLowerCase(); }));
+    if (unique.size !== options.length) {
+      setError("Answer options must be unique.");
+      return;
+    }
+
+    setError("");
+    createPollBtn.disabled = true;
+    try {
+      await db.insert("polls", {
+        question: question,
+        options: JSON.stringify(options),
+        votes: JSON.stringify(options.map(function () { return 0; })),
+        total_votes: 0
+      });
+      // reset form
+      questionInput.value = "";
+      resetOptionsToMin();
+      switchTab("polls");
+    } catch (e) {
+      setError("Could not save poll: " + (e && e.message ? e.message : "unknown error"));
+    } finally {
+      createPollBtn.disabled = false;
+    }
+  });
+
+  function resetOptionsToMin() {
+    optionsContainer.innerHTML = "";
+    for (var i = 0; i < MIN_OPTIONS; i++) {
+      addOptionRow("");
+    }
+  }
+
+  // ---- Load polls ----
+  async function loadPolls() {
+    if (loading) return;
+    loading = true;
+    pollsList.innerHTML = '<div class="empty">Loading polls…</div>';
+    try {
+      var rows = await db.list("polls", { order: { created_at: "desc" } });
+      polls = (rows || []).map(function (r) {
+        return decodePoll(r);
+      });
+      renderPolls();
+    } catch (e) {
+      pollsList.innerHTML = '<div class="empty">Error loading polls.</div>';
+    } finally {
+      loading = false;
+    }
+  }
+
+  function decodePoll(row) {
+    var options, votes;
+    try {
+      options = JSON.parse(row.options || "[]");
+    } catch (e) { options = []; }
+    try {
+      votes = JSON.parse(row.votes || "[]");
+    } catch (e) { votes = []; }
+    if (!Array.isArray(votes) || votes.length !== options.length) {
+      votes = options.map(function () { return 0; });
+    }
+    var total = votes.reduce(function (a, b) { return a + (b || 0); }, 0);
+    return {
+      id: row.id,
+      created_at: row.created_at,
+      question: row.question,
+      options: options,
+      votes: votes,
+      total_votes: total
+    };
+  }
+
+  function renderPolls() {
+    pollCount.textContent = polls.length;
+    if (polls.length === 0) {
+      pollsList.innerHTML = '<div class="empty">No polls yet. Create the first one! 🎉</div>';
+      return;
+    }
+    var html = "";
+    polls.forEach(function (poll) {
+      html += renderPollItem(poll);
+    });
+    pollsList.innerHTML = html;
+    // attach event listeners
+    pollsList.querySelectorAll(".option-vote[data-vote='1']").forEach(function (btn) {
+      btn.addEventListener("click", function () {
+        castVote(btn.dataset.pollId, parseInt(btn.dataset.option, 10));
+      });
+    });
+  }
+
+  function renderPollItem(poll) {
+    var voted = false;
+    var total = poll.total_votes;
+    var timeStr = formatTime(poll.created_at);
+
+    var optsHtml = poll.options.map(function (opt, i) {
+      var count = poll.votes[i] || 0;
+      var pct = total > 0 ? Math.round((count / total) * 100) : 0;
+      if (voted) {
+        return (
+          '<div class="option-vote results">' +
+            '<div class="bar" style="width:' + pct + '%"></div>' +
+            '<div class="content">' +
+              '<span class="label">' + esc(opt) + '</span>' +
+              '<span class="count"><strong>' + count + '</strong> vote' + (count === 1 ? "" : "s") + ' · ' + pct + '%</span>' +
+            '</div>' +
+          '</div>'
+        );
+      }
+      return (
+        '<button class="option-vote" data-vote="1" data-poll-id="' + poll.id + '" data-option="' + i + '">' +
+          '<span class="content"><span class="label">' + esc(opt) + '</span></span>' +
+        '</button>'
+      );
+    }).join("");
+
+    // votes always shown as results even before voting (live counts)
+    var resultsHtml = poll.options.map(function (opt, i) {
+      var count = poll.votes[i] || 0;
+      var pct = total > 0 ? Math.round((count / total) * 100) : 0;
+      return (
+        '<div class="option-vote results">' +
+          '<div class="bar" style="width:' + pct + '%"></div>' +
+          '<div class="content">' +
+            '<span class="label">' + esc(opt) + '</span>' +
+            '<span class="count"><strong>' + count + '</strong> · ' + pct + '%</span>' +
+          '</div>' +
+        '</div>'
+      );
+    }).join("");
+
+    var votesLabel = total === 0 ? "No votes yet" : (total + " vote" + (total === 1 ? "" : "s"));
+
+    return (
+      '<div class="poll-item">' +
+        '<p class="poll-question">' + esc(poll.question) + '</p>' +
+        '<div class="poll-meta">' + votesLabel + ' · ' + timeStr + '</div>' +
+        optsHtml +
+        '<div style="margin-top:10px;">' +
+          '<button class="btn btn-secondary btn-sm" data-show-results data-poll-id="' + poll.id + '">' +
+            (total > 0 ? 'Toggle live results' : 'Show results') +
+          '</button>' +
+        '</div>' +
+        '<div class="results-wrap" style="display:none;margin-top:8px;">' + resultsHtml + '</div>' +
+      '</div>'
+    );
+  }
+
+  function esc(s) {
+    return String(s == null ? "" : s)
+      .replace(/&/g, "&amp;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;")
+      .replace(/"/g, "&quot;")
+      .replace(/'/g, "&#39;");
+  }
+
+  function formatTime(ts) {
+    if (!ts) return "just now";
+    try {
+      var d = new Date(ts);
+      return d.toLocaleString();
+    } catch (e) {
+      return "just now";
+    }
+  }
+
+  // ---- Toggle results (delegate) ----
+  pollsList.addEventListener("click", function (e) {
+    var btn = e.target.closest("[data-show-results]");
+    if (!btn) return;
+    var pollItem = btn.closest(".poll-item");
+    var wrap = pollItem.querySelector(".results-wrap");
+    var isHidden = wrap.style.display === "none";
+    wrap.style.display = isHidden ? "block" : "none";
+    btn.textContent = isHidden ? "Hide results" : "Show results";
+  });
+
+  // ---- Cast vote ----
+  async function castVote(pollId, optionIndex) {
+    var poll = polls.find(function (p) { return p.id === pollId; });
+    if (!poll) return;
+    var votes = poll.votes.slice();
+    votes[optionIndex] = (votes[optionIndex] || 0) + 1;
+    poll.votes = votes;
+    poll.total_votes = votes.reduce(function (a, b) { return a + b; }, 0);
+
+    // optimistic local update
+    renderPolls();
+
+    try {
+      await updatePollVotes(poll);
+    } catch (e) {
+      // revert on failure
+      votes[optionIndex]--;
+      poll.votes = votes;
+      poll.total_votes = votes.reduce(function (a, b) { return a + b; }, 0);
+      renderPolls();
+      alert("Failed to save your vote. Please try again.");
+    }
+  }
+
+  async function updatePollVotes(poll) {
+    // We store total_votes and votes in the DB row.
+    await db.update("polls", poll.id, {
+      votes: JSON.stringify(poll.votes),
+      total_votes: poll.total_votes
+    });
+  }
+
+  // ---- Refresh ----
+  refreshBtn.addEventListener("click", function () {
+    loadPolls();
+  });
+
+  // auto-refresh every 15s to show live results
+  setInterval(function () {
+    if (panelPolls.style.display !== "none") loadPolls();
+  }, 15000);
+
+  // ---- Init ----
+  resetOptionsToMin();
+  loadPolls();
+})();
+</script>
+</body>
+</html>
