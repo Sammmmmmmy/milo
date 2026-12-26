@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import MarkdownLite from "./MarkdownLite";
 import { useLanguage } from "./LanguageProvider";
 import { toolLabelKey } from "@/lib/tool-labels";
@@ -96,6 +96,61 @@ function ChevronIcon({ open }: { open: boolean }) {
   );
 }
 
+function CollapsibleSummary({ text }: { text: string }) {
+  const { t } = useLanguage();
+  const [expanded, setExpanded] = useState(false);
+  const [overflowing, setOverflowing] = useState(false);
+  const clampRef = useRef<HTMLDivElement>(null);
+  const plainText = text.replace(/\s+/g, " ").trim();
+
+  useEffect(() => {
+    if (expanded) return;
+    const element = clampRef.current;
+    if (!element) return;
+    const check = () => setOverflowing(element.scrollHeight > element.clientHeight + 1);
+    const frame = window.requestAnimationFrame(check);
+    const observer = new ResizeObserver(check);
+    observer.observe(element);
+    return () => {
+      window.cancelAnimationFrame(frame);
+      observer.disconnect();
+    };
+  }, [expanded, text]);
+
+  return (
+    <div>
+      {expanded ? (
+        <MarkdownLite text={text} compact />
+      ) : (
+        <div ref={clampRef} className="collapsible-summary">
+          {plainText}
+        </div>
+      )}
+      {overflowing || expanded ? (
+        <button
+          type="button"
+          onClick={() => setExpanded((previous) => !previous)}
+          className="mt-1 inline-flex items-center gap-1 text-[10px] font-semibold text-indigo-600 transition hover:text-indigo-700"
+        >
+          {expanded ? t("Collapse") : t("Expand")}
+          <svg
+            viewBox="0 0 12 12"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="1.5"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+            aria-hidden
+            className={`h-2.5 w-2.5 transition-transform ${expanded ? "rotate-180" : ""}`}
+          >
+            <path d="M2.5 4.5 6 8l3.5-3.5" />
+          </svg>
+        </button>
+      ) : null}
+    </div>
+  );
+}
+
 function ToolLine({ label }: { label: string }) {
   return (
     <span className="inline-flex items-center gap-1.5 whitespace-nowrap text-[10px] font-medium text-slate-500">
@@ -180,8 +235,8 @@ export default function RunExecution({
         </button>
       </div>
       {version.summary ? (
-        <div className="mt-1.5 text-[11px] leading-5 text-slate-600">
-          <MarkdownLite text={version.summary} compact />
+        <div className="mt-1.5">
+          <CollapsibleSummary text={version.summary} />
         </div>
       ) : null}
       <div className="mt-1.5 text-[10px] text-indigo-500">
@@ -308,7 +363,7 @@ export default function RunExecution({
                               <div className="my-1">
                                 <div className="run-label">{t("Summary")}</div>
                                 <div className="run-value run-summary">
-                                  <MarkdownLite text={task.summary} compact />
+                                  <CollapsibleSummary text={task.summary} />
                                 </div>
                               </div>
                             ) : null}

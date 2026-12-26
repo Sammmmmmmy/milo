@@ -315,3 +315,13 @@ details.worker-summary[open] > summary::before {
     transition: none !important;
   }
 }
+
+/* 3-line clamp for long agent summaries; expand button is rendered by React */
+.collapsible-summary {
+  display: block;
+  overflow: hidden;
+  max-height: calc(3 * 1.65em);
+  font-size: 10.5px;
+  line-height: 1.65;
+  color: #475569;
+}
