@@ -29,8 +29,8 @@ import type {
 } from "@/lib/types";
 
 const NODE_WIDTH = 320;
-const NODE_GAP = 48;
-const ROW_Y = 300;
+const ROW_Y = 280;
+const CHAIN_STEP = 320;
 
 function asString(value: unknown): string {
   return typeof value === "string" ? value : "";
@@ -200,6 +200,12 @@ function WorkerNode({ data, selected }: NodeProps) {
         type="target"
         position={Position.Top}
         id="in"
+        style={{ width: 9, height: 9, background: "#6366f1", border: "2px solid #fff" }}
+      />
+      <Handle
+        type="source"
+        position={Position.Bottom}
+        id="out"
         style={{ width: 9, height: 9, background: "#6366f1", border: "2px solid #fff" }}
       />
       <div className="flex items-start gap-2.5">
@@ -393,15 +399,14 @@ export default function WorkflowCanvas({ projectId }: { projectId: string }) {
       ),
     );
     const leadId = `lead-${run.id}`;
-    const totalWidth =
-      runTasks.length * NODE_WIDTH + Math.max(0, runTasks.length - 1) * NODE_GAP;
-    const leadX = Math.max(0, (totalWidth - NODE_WIDTH) / 2);
 
+    // Workers execute strictly one after another (single-writer runtime), so
+    // the canvas renders a serial chain rather than parallel branches.
     const nextNodes: Node[] = [
       {
         id: leadId,
         type: "lead",
-        position: { x: leadX, y: 0 },
+        position: { x: 0, y: 0 },
         data: { run, tools: runLeadTools, workerCount: runTasks.length },
         style: { width: NODE_WIDTH },
       },
@@ -409,8 +414,8 @@ export default function WorkflowCanvas({ projectId }: { projectId: string }) {
         id: `worker-${task.id}`,
         type: "worker",
         position: {
-          x: index * (NODE_WIDTH + NODE_GAP),
-          y: ROW_Y,
+          x: 0,
+          y: ROW_Y + index * CHAIN_STEP,
         },
         data: {
           task,
@@ -422,9 +427,12 @@ export default function WorkflowCanvas({ projectId }: { projectId: string }) {
       })),
     ];
 
-    const nextEdges: Edge[] = runTasks.map((task) => ({
+    const nextEdges: Edge[] = runTasks.map((task, index) => ({
       id: `edge-${run.id}-${task.id}`,
-      source: leadId,
+      source:
+        index === 0
+          ? leadId
+          : `worker-${runTasks[index - 1]?.id ?? task.id}`,
       target: `worker-${task.id}`,
       sourceHandle: "out",
       targetHandle: "in",
@@ -437,7 +445,7 @@ export default function WorkflowCanvas({ projectId }: { projectId: string }) {
         width: 14,
         height: 14,
       },
-      label: t("spawns"),
+      label: index === 0 ? t("spawns") : t("Serial"),
       labelStyle: { fill: "#6366f1", fontSize: 9, fontWeight: 600 },
       labelBgStyle: { fill: "#eef2ff", stroke: "#c7d2fe", strokeWidth: 1 },
       labelBgPadding: [4, 2] as [number, number],
@@ -562,6 +570,13 @@ export default function WorkflowCanvas({ projectId }: { projectId: string }) {
         ) : null}
         <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[10px] font-medium text-slate-500">
           {workerLabel(tasks.length)}
+        </span>
+        <span
+          title={t("Serial execution")}
+          className="inline-flex items-center gap-1 rounded-full border border-slate-200 bg-white px-2 py-0.5 text-[10px] font-medium text-slate-500"
+        >
+          <span className="h-1.5 w-1.5 rounded-full bg-slate-400" />
+          {t("Serial execution")} · {t("Single writer")}
         </span>
         <span className="ml-auto flex items-center gap-1.5">
           <button

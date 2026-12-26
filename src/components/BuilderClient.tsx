@@ -764,6 +764,15 @@ export default function BuilderClient({
                         : t("{count} workers", { count: tasks.length })}
                     </span>
                   ) : null}
+                  {tasks.length > 0 ? (
+                    <span
+                      title={t("Serial execution")}
+                      className="inline-flex items-center gap-1 rounded-full border border-slate-200 bg-white px-2 py-0.5 text-[10px] font-medium text-slate-500"
+                    >
+                      <span className="h-1.5 w-1.5 rounded-full bg-slate-400" />
+                      {t("Serial execution")} · {t("Single writer")}
+                    </span>
+                  ) : null}
                 </div>
 
                 {(() => {
