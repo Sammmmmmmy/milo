@@ -969,11 +969,6 @@ export default function BuilderClient({
             <div className="scrollbar-thin min-h-0 flex-1 overflow-y-auto p-4">
               <div className="mb-3">
                 <h2 className="text-sm font-semibold text-slate-800">{t("Version history")}</h2>
-                <p className="mt-1 text-xs leading-5 text-slate-400">
-                  {t(
-                    "Every successful write_app creates a version. Restoring changes code only; the database and schema are not rolled back. Publish the current version to update the public link.",
-                  )}
-                </p>
               </div>
               {versions.length === 0 ? (
                 <EmptyPanel text={t("No versions yet.")} />
