@@ -1,5 +1,7 @@
 import { notFound } from "next/navigation";
 import BuilderClient from "@/components/BuilderClient";
+import { LanguageProvider } from "@/components/LanguageProvider";
+import { getInitialLanguage } from "@/lib/language-server";
 import { getProjectState } from "@/lib/repo";
 
 export const dynamic = "force-dynamic";
@@ -16,5 +18,10 @@ export default async function ProjectPage(props: PageProps<"/projects/[id]">) {
   if (!state) notFound();
   const initialPrompt =
     typeof searchParams.prompt === "string" ? searchParams.prompt : undefined;
-  return <BuilderClient initialState={state} initialPrompt={initialPrompt} />;
+  const initialLanguage = await getInitialLanguage();
+  return (
+    <LanguageProvider initialLanguage={initialLanguage}>
+      <BuilderClient initialState={state} initialPrompt={initialPrompt} />
+    </LanguageProvider>
+  );
 }

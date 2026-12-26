@@ -3,7 +3,10 @@
 import Link from "next/link";
 import { useEffect, useMemo, useRef, useState } from "react";
 import AppFrame from "./AppFrame";
+import LanguageToggle from "./LanguageToggle";
 import MarkdownLite from "./MarkdownLite";
+import { useLanguage } from "./LanguageProvider";
+import { formatDateTime } from "@/lib/i18n";
 import type {
   AgentEvent,
   AgentTask,
@@ -44,14 +47,6 @@ const VISIBLE_EVENTS = new Set([
 
 function asString(value: unknown): string {
   return typeof value === "string" ? value : "";
-}
-
-function formatDate(value: string): string {
-  try {
-    return new Date(value).toLocaleString();
-  } catch {
-    return "";
-  }
 }
 
 function toUiTasks(tasks: AgentTask[]): UiTask[] {
@@ -139,6 +134,7 @@ export default function BuilderClient({
   const autoSentRef = useRef(false);
   const eventSeq = useRef(0);
   const scrollRef = useRef<HTMLDivElement>(null);
+  const { language, t } = useLanguage();
 
   const projectId = project.id;
   const currentVersion = versions.find((version) => version.id === project.currentVersionId) ?? null;
@@ -175,7 +171,7 @@ export default function BuilderClient({
     const optimisticId = `temp_${Date.now()}`;
     setInput("");
     setError(null);
-    setStatus("Starting agent run…");
+    setStatus(t("Starting agent run…"));
     setRunning(true);
     setEvents([]);
     setTasks([]);
@@ -227,7 +223,7 @@ export default function BuilderClient({
               ...prev,
               {
                 id: taskId,
-                roleTitle: asString(raw.roleTitle) || "Worker",
+                roleTitle: asString(raw.roleTitle) || t("Worker"),
                 capabilities: Array.isArray(raw.capabilities)
                   ? raw.capabilities.map(String)
                   : [],
@@ -239,7 +235,7 @@ export default function BuilderClient({
             ];
           });
         }
-        setStatus(`Worker "${asString(raw.roleTitle) || "worker"}" is working…`);
+        setStatus(t('Worker "{role}" is working…', { role: asString(raw.roleTitle) || t("Worker") }));
       } else if (type === "worker_finished") {
         const taskId = asString(raw.taskId);
         const ok = raw.ok === true;
@@ -257,23 +253,23 @@ export default function BuilderClient({
         );
         setStatus(
           ok
-            ? `Worker "${asString(raw.roleTitle) || "worker"}" finished.`
-            : `Worker "${asString(raw.roleTitle) || "worker"}" needs attention.`,
+            ? t('Worker "{role}" finished.', { role: asString(raw.roleTitle) || t("Worker") })
+            : t('Worker "{role}" needs attention.', { role: asString(raw.roleTitle) || t("Worker") }),
         );
       } else if (type === "version_created") {
         sawVersion = true;
-        setStatus(`Version v${String(raw.versionNumber ?? "?")} created.`);
+        setStatus(t("Version v{n} created.", { n: String(raw.versionNumber ?? "?") }));
       } else if (type === "worker_tool") {
-        setStatus(`Worker is calling ${asString(raw.toolName) || "a tool"}…`);
+        setStatus(t("Worker is calling {tool}…", { tool: t(asString(raw.toolName) || "a tool") }));
       } else if (type === "lead_tool") {
-        setStatus(`Lead is using ${asString(raw.toolName) || "a tool"}…`);
+        setStatus(t("Lead is using {tool}…", { tool: t(asString(raw.toolName) || "a tool") }));
       } else if (type === "lead_step") {
-        setStatus("Lead is planning…");
+        setStatus(t("Lead is planning…"));
       } else if (type === "run_failed") {
-        setError(asString(raw.error) || "The agent run failed.");
+        setError(asString(raw.error) || t("The agent run failed."));
         setStatus("");
       } else if (type === "run_finished") {
-        setStatus("Run complete.");
+        setStatus(t("Run complete."));
       }
 
       setEvents((prev) => [...prev, event]);
@@ -283,17 +279,17 @@ export default function BuilderClient({
       const response = await fetch(`/api/projects/${projectId}/chat`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ message: text }),
+        body: JSON.stringify({ message: text, language }),
       });
       if (!response.ok) {
         const payload = (await response.json().catch(() => ({}))) as { error?: string };
-        throw new Error(payload.error || "Could not start the agent run");
+        throw new Error(payload.error || t("Could not start the agent run"));
       }
       await consumeSse(response, handleEvent);
       await refreshState(true);
       if (sawVersion) setTab("preview");
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Something went wrong");
+      setError(err instanceof Error ? err.message : t("Something went wrong"));
       try {
         await refreshState(true);
       } catch {
@@ -324,10 +320,10 @@ export default function BuilderClient({
         body: JSON.stringify({}),
       });
       const payload = (await response.json()) as { error?: string };
-      if (!response.ok) throw new Error(payload.error || "Could not publish");
+      if (!response.ok) throw new Error(payload.error || t("Could not publish"));
       await refreshState(false);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Could not publish");
+      setError(err instanceof Error ? err.message : t("Could not publish"));
     } finally {
       setBusy(false);
     }
@@ -356,11 +352,11 @@ export default function BuilderClient({
         body: JSON.stringify({ versionId }),
       });
       const payload = (await response.json()) as { error?: string };
-      if (!response.ok) throw new Error(payload.error || "Could not restore version");
+      if (!response.ok) throw new Error(payload.error || t("Could not restore version"));
       await refreshState(true);
       setTab("preview");
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Could not restore version");
+      setError(err instanceof Error ? err.message : t("Could not restore version"));
     } finally {
       setBusy(false);
     }
@@ -371,14 +367,15 @@ export default function BuilderClient({
   function renderEvent(event: UiEvent) {
     const taskId = asString(event.taskId);
     const task = tasks.find((candidate) => candidate.id === taskId);
-    const roleTitle = asString(event.roleTitle) || task?.roleTitle || "Worker";
+    const roleTitle = asString(event.roleTitle) || task?.roleTitle || t("Worker");
 
     switch (event.type) {
       case "lead_tool":
         return (
           <div key={event.key} className="flex items-center gap-2 px-1 text-[11px] text-slate-400">
             <span className="h-1 w-1 rounded-full bg-slate-300" />
-            Lead → <span className="font-mono text-slate-500">{asString(event.toolName)}</span>
+            {t("Lead →")}{" "}
+            <span className="font-mono text-slate-500">{t(asString(event.toolName))}</span>
           </div>
         );
       case "worker_started":
@@ -389,7 +386,7 @@ export default function BuilderClient({
                 W
               </span>
               <span className="text-xs font-semibold text-slate-800">
-                Spawned worker · {roleTitle}
+                {t("Spawned worker")} · {roleTitle}
               </span>
             </div>
             <div className="mt-2 flex flex-wrap gap-1">
@@ -398,7 +395,7 @@ export default function BuilderClient({
                   key={String(capability)}
                   className="rounded-full bg-slate-100 px-2 py-0.5 text-[10px] font-medium text-slate-500"
                 >
-                  {String(capability)}
+                  {t(String(capability))}
                 </span>
               ))}
             </div>
@@ -408,22 +405,25 @@ export default function BuilderClient({
         return (
           <div key={event.key} className="flex items-center gap-2 px-1 text-[11px] text-slate-400">
             <span className="h-1 w-1 rounded-full bg-slate-300" />
-            {roleTitle} → <span className="font-mono text-slate-500">{asString(event.toolName)}</span>
+            {roleTitle} →{" "}
+            <span className="font-mono text-slate-500">{t(asString(event.toolName))}</span>
           </div>
         );
       case "artifact_saved":
         return (
           <div key={event.key} className="flex items-center gap-2 px-1 text-[11px] text-slate-500">
             <span className="text-indigo-400">◈</span>
-            Artifact saved · {asString(event.kind)}
+            {t("Artifact saved")} · {t(asString(event.kind))}
           </div>
         );
       case "schema_committed":
         return (
           <div key={event.key} className="flex items-center gap-2 px-1 text-[11px] text-slate-500">
             <span className="text-emerald-500">▣</span>
-            Schema committed · revision {String(event.schemaRevision ?? "?")} ·{" "}
-            {String(event.tableCount ?? "?")} table{String(event.tableCount) === "1" ? "" : "s"}
+            {t("Schema committed · revision {rev} · {count} tables", {
+              rev: String(event.schemaRevision ?? "?"),
+              count: String(event.tableCount ?? "?"),
+            })}
           </div>
         );
       case "version_created": {
@@ -436,14 +436,14 @@ export default function BuilderClient({
             <div className="flex items-center justify-between gap-2">
               <div className="flex items-center gap-2 text-xs font-semibold text-indigo-800">
                 <span className="text-indigo-500">▤</span>
-                Version v{String(event.versionNumber ?? "?")} created
+                {t("Version v{n} created", { n: String(event.versionNumber ?? "?") })}
               </div>
               <button
                 type="button"
                 onClick={() => void previewVersion(versionId)}
                 className="rounded-md bg-white px-2 py-1 text-[10px] font-semibold text-indigo-700 ring-1 ring-indigo-200 transition hover:bg-indigo-100"
               >
-                Preview
+                {t("Preview")}
               </button>
             </div>
             {asString(event.summary) ? (
@@ -452,7 +452,7 @@ export default function BuilderClient({
               </p>
             ) : null}
             <div className="mt-1.5 text-[10px] text-indigo-500">
-              {Number(event.bytes ?? 0).toLocaleString()} bytes
+              {t("{bytes} bytes", { bytes: Number(event.bytes ?? 0).toLocaleString() })}
             </div>
           </div>
         );
@@ -470,7 +470,7 @@ export default function BuilderClient({
             <div className="flex items-center gap-2 text-xs font-semibold">
               <span>{event.ok === true ? "✓" : "!"}</span>
               <span className={event.ok === true ? "text-emerald-800" : "text-red-800"}>
-                Worker {event.ok === true ? "finished" : "needs attention"} · {roleTitle}
+                {t(event.ok === true ? "Worker finished" : "Worker needs attention")} · {roleTitle}
               </span>
             </div>
             {asString(event.summary) ? (
@@ -489,7 +489,7 @@ export default function BuilderClient({
             key={event.key}
             className="rounded-xl border border-red-200 bg-red-50 p-3 text-[11px] leading-5 text-red-700"
           >
-            Run failed · {asString(event.error) || "Unknown error"}
+            {t("Run failed")} · {asString(event.error) || t("Unknown error")}
           </div>
         );
       default:
@@ -511,13 +511,16 @@ export default function BuilderClient({
           <div className="min-w-0">
             <div className="truncate text-sm font-semibold text-slate-800">{project.name}</div>
             <div className="text-[11px] text-slate-400">
-              {currentVersion ? `current v${currentVersion.number}` : "no version yet"}
+              {currentVersion ? t("current v{n}", { n: currentVersion.number }) : t("no version yet")}
               {project.publishedVersionId && currentVersion && project.publishedVersionId !== project.currentVersionId
-                ? ` · published v${versions.find((v) => v.id === project.publishedVersionId)?.number ?? "?"}`
+                ? ` · ${t("published v{n}", {
+                    n: versions.find((v) => v.id === project.publishedVersionId)?.number ?? "?",
+                  })}`
                 : ""}
             </div>
           </div>
           <div className="ml-auto flex items-center gap-2">
+            <LanguageToggle />
             {project.publishedVersionId ? (
               <a
                 href={`/p/${project.id}`}
@@ -525,14 +528,14 @@ export default function BuilderClient({
                 rel="noreferrer"
                 className="hidden items-center gap-1 rounded-lg px-2.5 py-1.5 text-xs font-semibold text-indigo-700 hover:bg-indigo-50 sm:inline-flex"
               >
-                Public link ↗
+                {t("Public link ↗")}
               </a>
             ) : null}
             {currentVersion ? (
               project.publishedVersionId === project.currentVersionId ? (
                 <span className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-50 px-2.5 py-1.5 text-xs font-semibold text-emerald-700">
                   <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />
-                  Published
+                  {t("Published")}
                 </span>
               ) : (
                 <button
@@ -541,7 +544,7 @@ export default function BuilderClient({
                   disabled={busy || running}
                   className="inline-flex items-center gap-1.5 rounded-lg bg-slate-900 px-3 py-1.5 text-xs font-semibold text-white transition hover:bg-slate-700 disabled:cursor-not-allowed disabled:opacity-50"
                 >
-                  {busy ? "Publishing…" : `Publish v${currentVersion.number}`}
+                  {busy ? t("Publishing…") : t("Publish v{n}", { n: currentVersion.number })}
                 </button>
               )
             ) : null}
@@ -553,12 +556,12 @@ export default function BuilderClient({
         <section className="flex h-[72vh] min-h-0 shrink-0 flex-col border-b border-slate-200 bg-white lg:h-auto lg:w-[430px] lg:border-b-0 lg:border-r">
           <div className="flex items-center gap-2 border-b border-slate-100 px-4 py-3">
             <span className="text-[10px] font-bold uppercase tracking-[0.16em] text-slate-400">
-              Agents
+              {t("Agents")}
             </span>
             <div className="flex min-w-0 flex-1 flex-wrap gap-1.5">
               <span className="inline-flex items-center gap-1.5 rounded-full bg-indigo-600 px-2.5 py-1 text-[11px] font-semibold text-white">
                 <span className="h-1.5 w-1.5 rounded-full bg-white/80" />
-                Lead
+                {t("Lead")}
               </span>
               {tasks.map((task) => (
                 <span
@@ -590,8 +593,9 @@ export default function BuilderClient({
           <div ref={scrollRef} className="scrollbar-thin min-h-0 flex-1 overflow-y-auto px-4 py-4">
             {messages.length === 0 && !running ? (
               <div className="rounded-2xl border border-dashed border-slate-200 bg-slate-50/70 p-5 text-sm leading-6 text-slate-500">
-                Tell the Lead what to build. It will create the app, commit a schema, and produce a
-                version you can preview, publish, and roll back.
+                {t(
+                  "Tell the Lead what to build. It will create the app, commit a schema, and produce a version you can preview, publish, and roll back.",
+                )}
               </div>
             ) : null}
 
@@ -608,7 +612,7 @@ export default function BuilderClient({
                     <div className="max-w-[96%]">
                       <div className="mb-1 flex items-center gap-1.5 px-1 text-[11px] font-semibold text-slate-500">
                         <span className="h-1.5 w-1.5 rounded-full bg-indigo-500" />
-                        Lead
+                        {t("Lead")}
                       </div>
                       <div className="rounded-2xl rounded-bl-md border border-slate-200 bg-white px-3.5 py-2.5 text-sm leading-6 text-slate-700 shadow-sm">
                         <MarkdownLite text={message.content} />
@@ -623,12 +627,12 @@ export default function BuilderClient({
               <div className="mt-5">
                 <div className="mb-2 flex items-center gap-2">
                   <span className="text-[10px] font-bold uppercase tracking-[0.16em] text-slate-400">
-                    Working Process
+                    {t("Working Process")}
                   </span>
                   {running ? (
                     <span className="inline-flex items-center gap-1 rounded-full bg-indigo-50 px-2 py-0.5 text-[10px] font-semibold text-indigo-600">
                       <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-indigo-500" />
-                      Live
+                      {t("Live")}
                     </span>
                   ) : null}
                 </div>
@@ -636,7 +640,7 @@ export default function BuilderClient({
                 {running && visibleEvents.length === 0 ? (
                   <div className="flex items-center gap-2 text-xs text-slate-400">
                     <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-indigo-500" />
-                    Lead is starting…
+                    {t("Lead is starting…")}
                   </div>
                 ) : null}
               </div>
@@ -652,7 +656,7 @@ export default function BuilderClient({
             {running ? (
               <div className="mb-2 flex items-center gap-2 text-xs text-slate-500">
                 <span className="h-3 w-3 animate-spin rounded-full border-2 border-indigo-200 border-t-indigo-600" />
-                {status || "Working…"}
+                {status || t("Working…")}
               </div>
             ) : null}
             <div className="rounded-2xl border border-slate-200 bg-white p-2 shadow-sm focus-within:border-indigo-300 focus-within:ring-2 focus-within:ring-indigo-100">
@@ -668,18 +672,20 @@ export default function BuilderClient({
                 rows={2}
                 maxLength={20_000}
                 disabled={running || busy}
-                placeholder="Ask for a change, or describe a new app…"
+                placeholder={t("Ask for a change, or describe a new app…")}
                 className="w-full resize-none rounded-xl border-0 bg-transparent px-2 py-1.5 text-sm leading-6 text-slate-800 outline-none placeholder:text-slate-400 disabled:opacity-60"
               />
               <div className="flex items-center justify-between gap-2 px-1 pt-1">
-                <span className="text-[10px] text-slate-400">Enter to send · Shift+Enter for a new line</span>
+                <span className="text-[10px] text-slate-400">
+                  {t("Enter to send · Shift+Enter for a new line")}
+                </span>
                 <button
                   type="button"
                   disabled={running || busy || !input.trim()}
                   onClick={() => void sendMessage()}
                   className="inline-flex items-center gap-1.5 rounded-lg bg-indigo-600 px-3 py-1.5 text-xs font-semibold text-white transition hover:bg-indigo-700 disabled:cursor-not-allowed disabled:opacity-40"
                 >
-                  {running ? "Building…" : "Send"}
+                  {running ? t("Building…") : t("Send")}
                 </button>
               </div>
             </div>
@@ -690,10 +696,10 @@ export default function BuilderClient({
           <div className="flex items-center gap-1 border-b border-slate-200 px-3 py-2">
             {(
               [
-                ["preview", "Preview"],
-                ["code", "Code"],
-                ["data", "Data"],
-                ["versions", `Versions${versions.length ? ` · ${versions.length}` : ""}`],
+                ["preview", t("Preview")],
+                ["code", t("Code")],
+                ["data", t("Data")],
+                ["versions", versions.length ? `${t("Versions")} · ${versions.length}` : t("Versions")],
               ] as Array<[Tab, string]>
             ).map(([key, label]) => (
               <button
@@ -712,8 +718,8 @@ export default function BuilderClient({
             <div className="ml-auto flex items-center gap-2">
               {selectedVersion ? (
                 <span className="hidden text-[11px] text-slate-400 sm:inline">
-                  viewing v{selectedVersion.number}
-                  {selectedVersion.id !== project.currentVersionId ? " (not current)" : ""}
+                  {t("viewing v{n}", { n: selectedVersion.number })}
+                  {selectedVersion.id !== project.currentVersionId ? ` ${t("(not current)")}` : ""}
                 </span>
               ) : null}
             </div>
@@ -725,15 +731,17 @@ export default function BuilderClient({
                 <div className="flex flex-wrap items-center gap-2 border-b border-slate-100 bg-slate-50/70 px-4 py-2 text-[11px] text-slate-500">
                   <span className="font-semibold text-slate-700">v{selectedVersion.number}</span>
                   {selectedVersion.id === project.currentVersionId ? (
-                    <span className="rounded-full bg-slate-200 px-2 py-0.5 font-medium text-slate-600">current</span>
+                    <span className="rounded-full bg-slate-200 px-2 py-0.5 font-medium text-slate-600">
+                      {t("current")}
+                    </span>
                   ) : (
                     <span className="rounded-full bg-amber-100 px-2 py-0.5 font-medium text-amber-700">
-                      not current
+                      {t("not current")}
                     </span>
                   )}
                   {selectedVersion.id === project.publishedVersionId ? (
                     <span className="rounded-full bg-emerald-100 px-2 py-0.5 font-medium text-emerald-700">
-                      published
+                      {t("published")}
                     </span>
                   ) : null}
                   {selectedVersion.summary ? (
@@ -752,10 +760,11 @@ export default function BuilderClient({
             ) : (
               <div className="flex flex-1 flex-col items-center justify-center gap-2 p-10 text-center">
                 <div className="grid h-12 w-12 place-items-center rounded-2xl bg-indigo-50 text-xl">✦</div>
-                <div className="text-sm font-semibold text-slate-700">No app yet</div>
+                <div className="text-sm font-semibold text-slate-700">{t("No app yet")}</div>
                 <p className="max-w-xs text-xs leading-5 text-slate-400">
-                  Send a prompt in the chat. The Lead will spawn a worker, and the generated app will
-                  appear here.
+                  {t(
+                    "Send a prompt in the chat. The Lead will spawn a worker, and the generated app will appear here.",
+                  )}
                 </p>
               </div>
             )
@@ -765,7 +774,11 @@ export default function BuilderClient({
             selectedVersion ? (
               <div className="flex min-h-0 flex-1 flex-col">
                 <div className="flex items-center justify-between border-b border-slate-100 bg-slate-50/70 px-4 py-2 text-[11px] text-slate-500">
-                  <span>{selectedVersion.html.length.toLocaleString()} characters · HTML/CSS/JS</span>
+                  <span>
+                    {t("{chars} characters · HTML/CSS/JS", {
+                      chars: selectedVersion.html.length.toLocaleString(),
+                    })}
+                  </span>
                   <span className="font-mono text-slate-400">{selectedVersion.id}</span>
                 </div>
                 <pre className="scrollbar-thin min-h-0 flex-1 overflow-auto bg-slate-950 p-4 text-[11px] leading-5 text-slate-200">
@@ -773,7 +786,7 @@ export default function BuilderClient({
                 </pre>
               </div>
             ) : (
-              <EmptyPanel text="No version yet." />
+              <EmptyPanel text={t("No version yet.")} />
             )
           ) : null}
 
@@ -781,16 +794,21 @@ export default function BuilderClient({
             <div className="scrollbar-thin min-h-0 flex-1 overflow-y-auto p-4">
               <div className="mb-3 flex items-center justify-between">
                 <div>
-                  <h2 className="text-sm font-semibold text-slate-800">App database</h2>
+                  <h2 className="text-sm font-semibold text-slate-800">{t("App database")}</h2>
                   <p className="mt-1 text-xs text-slate-400">
-                    Schema revision {project.schemaRevision}. Every table also has automatic{" "}
-                    <code className="rounded bg-slate-100 px-1">id</code> and{" "}
-                    <code className="rounded bg-slate-100 px-1">created_at</code> columns.
+                    {t(
+                      "Schema revision {revision}. Every table also has automatic id and created_at columns.",
+                      { revision: project.schemaRevision },
+                    )}
                   </p>
                 </div>
               </div>
               {project.schemaSnapshot.tables.length === 0 ? (
-                <EmptyPanel text="No schema committed yet. Ask the Lead to build an app with persistent data." />
+                <EmptyPanel
+                  text={t(
+                    "No schema committed yet. Ask the Lead to build an app with persistent data.",
+                  )}
+                />
               ) : (
                 <div className="flex flex-col gap-3">
                   {project.schemaSnapshot.tables.map((table) => (
@@ -798,7 +816,7 @@ export default function BuilderClient({
                       <div className="flex items-center gap-2">
                         <span className="text-xs font-bold text-slate-800">{table.name}</span>
                         <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[10px] text-slate-500">
-                          {table.columns.length} columns
+                          {t("{count} columns", { count: table.columns.length })}
                         </span>
                       </div>
                       <div className="mt-2 grid gap-1.5 sm:grid-cols-2">
@@ -813,11 +831,11 @@ export default function BuilderClient({
                         ))}
                         <div className="flex items-center justify-between rounded-lg bg-slate-50 px-2.5 py-1.5 text-[11px]">
                           <span className="font-mono text-slate-400">id</span>
-                          <span className="text-slate-300">auto</span>
+                          <span className="text-slate-300">{t("auto")}</span>
                         </div>
                         <div className="flex items-center justify-between rounded-lg bg-slate-50 px-2.5 py-1.5 text-[11px]">
                           <span className="font-mono text-slate-400">created_at</span>
-                          <span className="text-slate-300">auto</span>
+                          <span className="text-slate-300">{t("auto")}</span>
                         </div>
                       </div>
                     </div>
@@ -830,15 +848,15 @@ export default function BuilderClient({
           {tab === "versions" ? (
             <div className="scrollbar-thin min-h-0 flex-1 overflow-y-auto p-4">
               <div className="mb-3">
-                <h2 className="text-sm font-semibold text-slate-800">Version history</h2>
+                <h2 className="text-sm font-semibold text-slate-800">{t("Version history")}</h2>
                 <p className="mt-1 text-xs leading-5 text-slate-400">
-                  Every successful write_app creates a version. Restoring changes code only; the
-                  database and schema are not rolled back. Publish the current version to update the
-                  public link.
+                  {t(
+                    "Every successful write_app creates a version. Restoring changes code only; the database and schema are not rolled back. Publish the current version to update the public link.",
+                  )}
                 </p>
               </div>
               {versions.length === 0 ? (
-                <EmptyPanel text="No versions yet." />
+                <EmptyPanel text={t("No versions yet.")} />
               ) : (
                 <div className="flex flex-col gap-3">
                   {versions.map((version) => {
@@ -858,22 +876,22 @@ export default function BuilderClient({
                           <span className="text-sm font-bold text-slate-900">v{version.number}</span>
                           {isCurrent ? (
                             <span className="rounded-full bg-slate-900 px-2 py-0.5 text-[10px] font-semibold text-white">
-                              current
+                              {t("current")}
                             </span>
                           ) : null}
                           {isPublished ? (
                             <span className="rounded-full bg-emerald-100 px-2 py-0.5 text-[10px] font-semibold text-emerald-700">
-                              published
+                              {t("published")}
                             </span>
                           ) : null}
                           <span className="ml-auto text-[10px] text-slate-400">
-                            {formatDate(version.createdAt)}
+                            {formatDateTime(version.createdAt, language)}
                           </span>
                         </div>
                         {version.summary ? (
                           <p className="mt-1.5 text-xs leading-5 text-slate-500">{version.summary}</p>
                         ) : (
-                          <p className="mt-1.5 text-xs italic text-slate-400">No summary.</p>
+                          <p className="mt-1.5 text-xs italic text-slate-400">{t("No summary.")}</p>
                         )}
                         <div className="mt-2 flex flex-wrap items-center gap-2">
                           <button
@@ -884,7 +902,7 @@ export default function BuilderClient({
                             }}
                             className="rounded-lg bg-slate-100 px-2.5 py-1 text-[11px] font-semibold text-slate-700 hover:bg-slate-200"
                           >
-                            View
+                            {t("View")}
                           </button>
                           {!isCurrent ? (
                             <button
@@ -893,11 +911,13 @@ export default function BuilderClient({
                               onClick={() => void rollbackTo(version.id)}
                               className="rounded-lg border border-slate-200 px-2.5 py-1 text-[11px] font-semibold text-slate-600 hover:border-amber-300 hover:bg-amber-50 hover:text-amber-700 disabled:cursor-not-allowed disabled:opacity-50"
                             >
-                              Restore as current
+                              {t("Restore as current")}
                             </button>
                           ) : null}
                           <span className="text-[10px] text-slate-400">
-                            {version.html.length.toLocaleString()} chars
+                            {t("{chars} chars", {
+                              chars: version.html.length.toLocaleString(),
+                            })}
                           </span>
                         </div>
                       </div>

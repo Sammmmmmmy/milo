@@ -10,13 +10,14 @@ export async function POST(
   context: RouteContext<"/api/projects/[id]/chat">,
 ) {
   const { id } = await context.params;
-  let body: { message?: unknown };
+  let body: { message?: unknown; language?: unknown };
   try {
-    body = (await request.json()) as { message?: unknown };
+    body = (await request.json()) as { message?: unknown; language?: unknown };
   } catch {
     return Response.json({ error: "Invalid JSON body" }, { status: 400 });
   }
   const message = typeof body.message === "string" ? body.message.trim() : "";
+  const language = body.language === "zh" ? "zh" : "en";
   if (!message) return Response.json({ error: "Message is required" }, { status: 400 });
   if (message.length > 20_000) {
     return Response.json({ error: "Message is too long" }, { status: 400 });
@@ -37,6 +38,7 @@ export async function POST(
             projectId: id,
             runId,
             userMessage: message,
+            language,
             emit: sink.emit,
           });
           await sink.flush();

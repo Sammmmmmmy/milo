@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
+import { useLanguage } from "./LanguageProvider";
 import { buildAppDocument } from "@/lib/sdk-script";
 
 type DbBridgeMessage = {
@@ -21,6 +22,7 @@ export default function AppFrame({
   className?: string;
 }) {
   const iframeRef = useRef<HTMLIFrameElement>(null);
+  const { t } = useLanguage();
   const [ready, setReady] = useState(false);
   const [visitorId, setVisitorId] = useState("");
   const srcDoc = useMemo(() => buildAppDocument(html, visitorId), [html, visitorId]);
@@ -100,7 +102,7 @@ export default function AppFrame({
   if (!ready || !visitorId) {
     return (
       <div className={`flex items-center justify-center bg-white text-sm text-slate-400 ${className}`}>
-        Loading app…
+        {t("Loading app…")}
       </div>
     );
   }

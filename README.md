@@ -23,6 +23,7 @@
 - **运行时隔离**：生成应用运行在 `sandbox="allow-scripts"` iframe 中，没有 same-origin、cookies、localStorage、任意网络请求；数据只能通过注入 SDK 的 postMessage 桥访问。
 - **确定性校验**：`write_app` 用 `parse5` + `acorn` 检查 HTML 结构、JS 语法、禁用 API、外链资源和 SDK 使用；不包含 AI QA。
 - **每浏览器匿名 ID**：宿主给每个浏览器一个随机 `visitorId`（存在宿主页面的 localStorage），可用于“每浏览器一票”等场景；它不是登录或鉴权。
+- **中英文切换**：首页/构建台右上角可切换 `中文` / `EN`；通过 cookie 记忆，优先跟随浏览器 `Accept-Language`，服务端初始渲染不闪烁。界面、Working Process、版本区、Data 区均已翻译；新生成的应用文案与 Lead 回复跟随当前语言（旧应用内容不会自动翻译）。
 
 ---
 
@@ -209,6 +210,7 @@ docs/                            技术方案与 Agent 架构
 - **运行时限制**：单次 run 有 step/worker 上限（Lead 6 steps、worker 10 steps、最多 3 workers、每个 run 300s 目标）；复杂需求可能需要多轮对话。
 - **无登录/无所有权**：任何知道 `/projects/<id>` 的人都可以编辑/发布；这是“无登录 + 单用户 Demo”的取舍。
 - **生成应用功能**：不支持任意 npm、后端服务、WebSocket、外部网络；仅单文件 HTML + 平台 SDK。
+- **语言**：平台 UI 支持中文/English；应用内容语言在生成/编辑时由当前 UI 语言决定，已有版本不会自动重写。
 
 ---
 

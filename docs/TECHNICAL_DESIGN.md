@@ -302,6 +302,7 @@ DeepSeek API（deepseek-v4-pro / deepseek-flash）
 - 已验证：生成（Lead → 动态 worker → schema → app → version）、两条 prompt（新应用与视觉编辑）、跨浏览器 one-vote（两个独立 visitorId）、publish/rollback、公开页、首页自动发起、生产构建与 hydration。
 - 尚未完成：Railway + Postgres 公网部署（需用户 GitHub/Railway 授权）；README 中的 live URL；提交文档（待用户姓名）。
 - 与本文的偏差：投票计数通过 SDK `increment` 原子更新；每浏览器身份通过 `visitorId`；Lead 最多 3 workers、6 steps，worker 10 steps；本地方案用 Docker Postgres。
+- 后续增强（2026-12-27）：平台 UI 支持中英文切换（cookie + Accept-Language）；chat 请求带 `language`，Lead/worker 按当前语言回复并生成对应语言的应用文案；旧版本应用内容不自动翻译。
 
 ## 17. 参考
 
