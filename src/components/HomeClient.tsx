@@ -55,7 +55,7 @@ export default function HomeClient({ projects }: { projects: ProjectSummary[] })
   }
 
   return (
-    <main className="home-shell relative min-h-screen overflow-hidden">
+    <main className="home-shell relative min-h-screen overflow-x-clip">
       <div aria-hidden className="pointer-events-none absolute inset-0">
         <div className="home-grid absolute inset-0" />
       </div>
