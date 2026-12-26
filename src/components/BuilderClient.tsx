@@ -1029,11 +1029,6 @@ export default function BuilderClient({
                               {t("Restore as current")}
                             </button>
                           ) : null}
-                          <span className="text-[10px] text-slate-400">
-                            {t("{chars} chars", {
-                              chars: version.html.length.toLocaleString(),
-                            })}
-                          </span>
                         </div>
                       </div>
                     );

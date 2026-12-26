@@ -239,9 +239,6 @@ export default function RunExecution({
           <CollapsibleSummary text={version.summary} />
         </div>
       ) : null}
-      <div className="mt-1.5 text-[10px] text-indigo-500">
-        {t("{bytes} bytes", { bytes: version.html.length.toLocaleString() })}
-      </div>
     </div>
   ) : null;
 
