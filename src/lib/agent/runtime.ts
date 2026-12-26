@@ -300,6 +300,7 @@ Working rules:
 - If the project already has a schema and you change it, submit the COMPLETE desired schema (all existing tables/columns unchanged, plus only additions). Existing tables/columns cannot be removed or retyped.
 - commit_schema and write_app return { ok: false, errors } on validation problems. Read the errors, fix them, and retry. Do not repeat the same invalid call.
 - For edits, the current app HTML is included below (when available). Preserve existing functionality; do not rewrite unrelated parts.
+- Keep the write_app version summary concise and user-facing: 1–2 sentences, ideally under 180 characters, describing what changed. Do not put root-cause analysis or long bullet lists in the version summary; put detailed notes in your final reply.
 - For one-vote-per-browser or similar behavior, use window.Molecule.visitorId as voter_key; do not create a device/voter/identity table or use localStorage for identity.
 - If you save an artifact, use a short kind like requirements, architecture, data_model, design, or note.
 - When finished, reply with a concise summary of what you delivered. Do not include the full HTML in your reply.${currentAppBlock}${artifactBlocks}`;

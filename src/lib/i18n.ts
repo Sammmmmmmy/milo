@@ -56,8 +56,6 @@ const zh: Record<string, string> = {
   Milo: "Milo",
   "View execution": "查看执行过程",
   "Hide execution": "收起执行过程",
-  Expand: "展开",
-  Collapse: "收起",
   Goal: "目标",
   Execution: "执行过程",
   Summary: "总结",

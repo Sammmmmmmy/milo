@@ -96,72 +96,6 @@ function ChevronIcon({ open }: { open: boolean }) {
   );
 }
 
-const SUMMARY_CLAMP_HEIGHT = 52;
-
-function CollapsibleSummary({ text }: { text: string }) {
-  const { t } = useLanguage();
-  const [expanded, setExpanded] = useState(false);
-  const [overflowing, setOverflowing] = useState(false);
-  const [contentHeight, setContentHeight] = useState(0);
-  const contentRef = useRef<HTMLDivElement>(null);
-
-  useEffect(() => {
-    const element = contentRef.current;
-    if (!element) return;
-    const measure = () => {
-      const fullHeight = element.scrollHeight;
-      setContentHeight(fullHeight);
-      setOverflowing(fullHeight > SUMMARY_CLAMP_HEIGHT + 1);
-    };
-    const frame = window.requestAnimationFrame(measure);
-    const observer = new ResizeObserver(measure);
-    observer.observe(element);
-    return () => {
-      window.cancelAnimationFrame(frame);
-      observer.disconnect();
-    };
-  }, [text]);
-
-  return (
-    <div>
-      <div
-        className="summary-clip"
-        style={{
-          maxHeight: expanded ? (contentHeight ? contentHeight : undefined) : SUMMARY_CLAMP_HEIGHT,
-        }}
-      >
-        <div ref={contentRef}>
-          <MarkdownLite text={text} compact />
-        </div>
-      </div>
-      {overflowing || expanded ? (
-        <div className="mt-1 flex justify-end">
-          <button
-            type="button"
-            onClick={() => setExpanded((previous) => !previous)}
-            aria-expanded={expanded}
-            className="summary-toggle inline-flex items-center gap-0.5 text-[10px] font-medium text-slate-400 transition hover:text-slate-600 hover:underline hover:underline-offset-2 active:opacity-70"
-          >
-            {expanded ? t("Collapse") : t("Expand")}
-            <svg
-              viewBox="0 0 12 12"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="1.5"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-              aria-hidden
-              className={`h-2.5 w-2.5 transition-transform duration-300 ${expanded ? "rotate-180" : ""}`}
-            >
-              <path d="M2.5 4.5 6 8l3.5-3.5" />
-            </svg>
-          </button>
-        </div>
-      ) : null}
-    </div>
-  );
-}
-
 function ToolLine({ label }: { label: string }) {
   return (
     <span className="inline-flex items-center gap-1.5 whitespace-nowrap text-[10px] font-medium text-slate-500">
@@ -196,6 +130,19 @@ export default function RunExecution({
 }) {
   const { t } = useLanguage();
   const [now, setNow] = useState(() => Date.now());
+  const executionScrollRef = useRef<HTMLDivElement>(null);
+  const [executionScrollable, setExecutionScrollable] = useState(false);
+  const [executionAtBottom, setExecutionAtBottom] = useState(true);
+
+  function measureExecutionScroll() {
+    const element = executionScrollRef.current;
+    if (!element) return;
+    const scrollable = element.scrollHeight > element.clientHeight + 2;
+    setExecutionScrollable(scrollable);
+    setExecutionAtBottom(
+      !scrollable || element.scrollTop + element.clientHeight >= element.scrollHeight - 4,
+    );
+  }
 
   const runIsRunning = running || run?.status === "running";
   const status: "succeeded" | "failed" | "running" | "idle" = running
@@ -226,6 +173,21 @@ export default function RunExecution({
     }
   }
 
+  useEffect(() => {
+    if (!open) return;
+    const element = executionScrollRef.current;
+    if (!element) return;
+    const frame = window.requestAnimationFrame(measureExecutionScroll);
+    const observer = new ResizeObserver(measureExecutionScroll);
+    observer.observe(element);
+    if (element.firstElementChild) observer.observe(element.firstElementChild);
+    return () => {
+      window.cancelAnimationFrame(frame);
+      observer.disconnect();
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open, leadTools.length, orderedTasks.length, events, tasks]);
+
   if (!showExecution && !leadContent && !runError) return null;
 
   const versionCard = version ? (
@@ -247,7 +209,7 @@ export default function RunExecution({
       </div>
       {version.summary ? (
         <div className="mt-1.5">
-          <CollapsibleSummary text={version.summary} />
+          <MarkdownLite text={version.summary} compact />
         </div>
       ) : null}
     </div>
@@ -293,7 +255,13 @@ export default function RunExecution({
             </button>
 
             {open ? (
-              <div className="run-flow mb-3 mt-0.5">
+              <div className="relative mb-3 mt-0.5">
+                <div
+                  ref={executionScrollRef}
+                  onScroll={measureExecutionScroll}
+                  className="execution-scroll scrollbar-thin"
+                >
+                  <div className="run-flow">
                 {leadTools.length || orderedTasks.length ? (
                   <div className="run-actions mb-2">
                     {leadTools.map((event) => (
@@ -371,7 +339,7 @@ export default function RunExecution({
                               <div className="my-1">
                                 <div className="run-label">{t("Summary")}</div>
                                 <div className="run-value run-summary">
-                                  <CollapsibleSummary text={task.summary} />
+                                  <MarkdownLite text={task.summary} compact />
                                 </div>
                               </div>
                             ) : null}
@@ -388,6 +356,14 @@ export default function RunExecution({
                     {t("Milo is starting…")}
                   </div>
                 ) : null}
+                  </div>
+                </div>
+                <div
+                  aria-hidden
+                  className={`execution-fade pointer-events-none absolute inset-x-0 bottom-0 h-9 transition-opacity duration-200 ${
+                    executionScrollable && !executionAtBottom ? "opacity-100" : "opacity-0"
+                  }`}
+                />
               </div>
             ) : null}
           </>

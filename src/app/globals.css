@@ -316,29 +316,24 @@ details.worker-summary[open] > summary::before {
   }
 }
 
-/* Smooth 3-line clamp for long agent summaries (Markdown stays rendered) */
-.summary-clip {
-  overflow: hidden;
-  transition: max-height 0.32s cubic-bezier(0.22, 1, 0.36, 1);
+
+/* Scrollable execution process with a soft bottom fade when more content is below */
+.execution-scroll {
+  max-height: 420px;
+  overflow-y: auto;
+  padding-right: 4px;
+  padding-bottom: 8px;
 }
-.summary-toggle {
-  animation: summary-toggle-in 0.24s ease-out both;
-}
-@keyframes summary-toggle-in {
-  from {
-    opacity: 0;
-    transform: translateY(-2px);
-  }
-  to {
-    opacity: 1;
-    transform: translateY(0);
-  }
+.execution-fade {
+  background: linear-gradient(
+    to top,
+    #fbfcfe 0%,
+    rgba(251, 252, 254, 0.9) 38%,
+    rgba(251, 252, 254, 0) 100%
+  );
 }
 @media (prefers-reduced-motion: reduce) {
-  .summary-clip {
-    transition: none;
-  }
-  .summary-toggle {
-    animation: none;
+  .execution-fade {
+    transition: none !important;
   }
 }
