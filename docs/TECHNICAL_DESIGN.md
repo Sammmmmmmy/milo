@@ -138,7 +138,7 @@ DeepSeek API（deepseek-v4-pro / deepseek-flash）
 
 完整设计见 [AGENT_ARCHITECTURE.md](./AGENT_ARCHITECTURE.md) §4。这里只记接口与运行契约：
 
-- **Lead / Milo**（主对话 / player-coach，当前）：工具为 `read_project_state / read_artifact / read_current_app / commit_schema / write_app / spawn_worker`；可直接处理局部小改与简单 schema 增量，也可委派 worker；写入走共享校验/版本/锁，不能绕过。
+- **Lead / Milo**（主对话 / player-coach，当前）：工具由 `LEAD_TOOL_NAMES` 白名单决定：`read_project_state / read_artifact / read_current_app / commit_schema / write_app / query_app_data / spawn_worker`；可直接处理局部小改、简单 schema 增量与只读数据问答，也可委派 worker；写入走共享校验/版本/锁，不能绕过。
 - **Worker**（fresh ToolLoopAgent，最小权限）：按 capabilities 授予 `read_project_state / read_artifact / read_current_app / save_artifact / commit_schema / write_app / query_app_data`；不能再创建 worker。
 - **Worker**（每次 fresh `ToolLoopAgent`）：由 Lead 生成 `WorkerSpec`：
   ```ts
@@ -152,6 +152,7 @@ DeepSeek API（deepseek-v4-pro / deepseek-flash）
   | schema | commit_schema（只增校验） |
   | app | write_app（结构校验 + 建版本） |
   | data | query_app_data（只读，P1） |
+- **工具白名单单一来源**：`src/lib/agent/tool-registry.ts` 定义 `TOOL_REGISTRY`（capability/label/description）、`CAPABILITY_TOOLS`（从 registry 派生）、`LEAD_TOOL_NAMES`；worker 工具工厂 map 由 TypeScript 保证每个 worker 工具都有实现；worker prompt 的 requiredTools、Lead prompt 工具清单、`tool-labels` 均由 registry 派生；`pnpm test:allowlist` 断言白名单。
 - **统一写入流水线 + 单写者**：`makeCommitSchemaTool` / `makeWriteAppTool` 由 Lead 与 worker 共用；Lead 调用时带项目锁，worker 在 spawn 的项目锁内；同一时刻只有一个写入者，默认串行，P0 不做并行写。
 - **上下文隔离**：worker 只看「平台安全提示 + WorkerSpec 指令 + 项目快照 + 显式传入的 artifact」，不含完整聊天史。
 - **预算**：Milo 最多 3 workers、8 steps、输出 16k；每个 worker ≤10 steps、输出 16k；run ≤300s；DeepSeek thinking 关闭（已验证）。

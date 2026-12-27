@@ -14,7 +14,8 @@
     "spike:dry": "node scripts/spike.mjs --dry-run",
     "spike:app": "node scripts/spike-app.mjs",
     "spike:preview": "node scripts/build-preview.mjs",
-    "spike:capture": "node scripts/capture-preview.mjs"
+    "spike:capture": "node scripts/capture-preview.mjs",
+    "test:allowlist": "rm -rf .tmp-tool-test && tsc src/lib/agent/tool-registry.ts src/lib/types.ts scripts/check-tool-allowlist.ts --outDir .tmp-tool-test --module commonjs --moduleResolution node --target es2022 --skipLibCheck --esModuleInterop && node .tmp-tool-test/scripts/check-tool-allowlist.js && rm -rf .tmp-tool-test"
   },
   "dependencies": {
     "@ai-sdk/deepseek": "^3.0.105",

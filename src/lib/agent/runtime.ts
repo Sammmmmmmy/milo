@@ -1,5 +1,5 @@
 import { ToolLoopAgent, isStepCount, tool } from "ai";
-import type { ModelMessage } from "ai";
+import type { ModelMessage, Tool } from "ai";
 import { createDeepSeek } from "@ai-sdk/deepseek";
 import { z } from "zod";
 import { validateAppHtml } from "../app-validation";
@@ -19,6 +19,14 @@ import {
   saveArtifact,
 } from "../repo";
 import { schemaInputSchema } from "../schema";
+import {
+  LEAD_TOOL_NAMES,
+  TOOL_REGISTRY,
+  describeTools,
+  toolsForCapabilities,
+  type LeadToolName,
+  type WorkerToolName,
+} from "./tool-registry";
 import {
   CAPABILITIES,
   type Capability,
@@ -202,12 +210,7 @@ Users can attach images to chat messages; attached images are part of the conver
 
 You are a player-coach: you can do the work yourself and you can delegate to workers. You own the final reply and the version.
 You have these tools:
-- read_project_state: current schema/version metadata
-- read_artifact: read an artifact produced by a worker
-- read_current_app: read the current app's complete HTML
-- commit_schema: make additive schema changes
-- write_app: submit the complete single-file HTML; validates and creates a new version
-- spawn_worker: create a fresh worker agent with a generated role, objective, instructions and capabilities
+${describeTools(LEAD_TOOL_NAMES)}
 
 Before each batch of tool calls, say one short, natural sentence to the user in their language about what you are doing and why (for example, what you are checking, why you are editing yourself, or why you are delegating and to whom). Write it in a conversational voice — no heading, no numbered steps, no hidden chain-of-thought. These lines appear between your steps in the execution timeline.
 When you need to read project state, the current app, or an artifact before delegating, do the read as its own step first; then, before calling spawn_worker, say one brief sentence about what you learned or decided and what you are about to delegate. Before a direct edit, say briefly why you are handling it yourself.
@@ -281,23 +284,7 @@ function buildWorkerInstructions(input: {
         )
         .join("\n\n")}`
     : "";
-  const requiredTools = spec.capabilities
-    .map((capability) => {
-      switch (capability) {
-        case "read":
-          return "read_project_state, read_artifact, read_current_app";
-        case "artifact":
-          return "save_artifact";
-        case "schema":
-          return "commit_schema";
-        case "app":
-          return "write_app";
-        case "data":
-          return "query_app_data";
-      }
-    })
-    .filter(Boolean)
-    .join(", ");
+  const requiredTools = toolsForCapabilities(spec.capabilities).join(", ");
 
   return `You are a worker agent for Milo, an app-building platform.
 User-facing language: ${languageName(language)}. Write all labels, buttons, helper text, empty states, and messages in ${languageName(language)}. Set <html lang="${appLanguageCode(language)}">. Also write your artifacts, progress/final summaries and final reply in ${languageName(language)} — even if the Lead's brief or instructions are in another language. Technical identifiers (table/column names, SDK method names) stay English.
@@ -492,6 +479,25 @@ function makeWriteAppTool(
   });
 }
 
+function makeQueryAppDataTool(projectId: string) {
+  return tool({
+    description: TOOL_REGISTRY.query_app_data.description,
+    inputSchema: z.object({
+      table: z.string().min(1),
+      options: z.any().optional(),
+    }),
+    execute: async ({ table, options }) => {
+      try {
+        const result = await queryAppData(projectId, "list", table, [options ?? {}]);
+        if (!result.ok) return { ok: false, error: result.error };
+        return { ok: true, rows: result.result };
+      } catch (error) {
+        return { ok: false, error: error instanceof Error ? error.message : String(error) };
+      }
+    },
+  });
+}
+
 export async function executeAgentRun(
   input: ExecuteAgentRunInput,
 ): Promise<ExecuteAgentRunResult> {
@@ -577,68 +583,48 @@ export async function executeAgentRun(
               ? visionModelId()
               : workerModelId(spec.modelProfile);
 
-            const workerTools: Record<string, any> = {};
-            if (spec.capabilities.includes("read")) {
-              workerTools.read_project_state = makeReadProjectStateTool(projectId);
-              workerTools.read_artifact = makeReadArtifactTool(projectId);
-              workerTools.read_current_app = makeReadCurrentAppTool(projectId);
-            }
-
-            if (spec.capabilities.includes("artifact")) {
-              workerTools.save_artifact = tool({
-                description:
-                  "Save a deliverable artifact (requirements, architecture, design, analysis) for the Lead and other workers.",
-                inputSchema: z.object({
-                  kind: z.string().min(1).max(40),
-                  content: z.string().min(1).max(60000),
+            const workerToolFactories: Record<WorkerToolName, () => Tool> = {
+              read_project_state: () => makeReadProjectStateTool(projectId),
+              read_artifact: () => makeReadArtifactTool(projectId),
+              read_current_app: () => makeReadCurrentAppTool(projectId),
+              save_artifact: () =>
+                tool({
+                  description: TOOL_REGISTRY.save_artifact.description,
+                  inputSchema: z.object({
+                    kind: z.string().min(1).max(40),
+                    content: z.string().min(1).max(60000),
+                  }),
+                  execute: async ({ kind, content }) => {
+                    const artifact = await saveArtifact({
+                      projectId,
+                      runId,
+                      taskId,
+                      kind,
+                      content,
+                    });
+                    producedArtifacts.push({ id: artifact.id, kind: artifact.kind });
+                    await emit({
+                      type: "artifact_saved",
+                      taskId,
+                      artifactId: artifact.id,
+                      kind: artifact.kind,
+                    });
+                    return { ok: true, artifactId: artifact.id, kind: artifact.kind };
+                  },
                 }),
-                execute: async ({ kind, content }) => {
-                  const artifact = await saveArtifact({
-                    projectId,
-                    runId,
-                    taskId,
-                    kind,
-                    content,
-                  });
-                  producedArtifacts.push({ id: artifact.id, kind: artifact.kind });
-                  await emit({
-                    type: "artifact_saved",
-                    taskId,
-                    artifactId: artifact.id,
-                    kind: artifact.kind,
-                  });
-                  return { ok: true, artifactId: artifact.id, kind: artifact.kind };
-                },
-              });
-            }
-
-            if (spec.capabilities.includes("schema")) {
-              workerTools.commit_schema = makeCommitSchemaTool(projectId, emit, { taskId });
-            }
-
-            if (spec.capabilities.includes("app")) {
-              workerTools.write_app = makeWriteAppTool(projectId, runId, emit, {
-                taskId,
-                onVersion: (version) => {
-                  versionTracker.value = version;
-                },
-              });
-            }
-
-            if (spec.capabilities.includes("data")) {
-              workerTools.query_app_data = tool({
-                description:
-                  "Read rows from the app's own persisted tables (read-only). Use this for data questions or analysis.",
-                inputSchema: z.object({
-                  table: z.string().min(1),
-                  options: z.any().optional(),
+              commit_schema: () => makeCommitSchemaTool(projectId, emit, { taskId }),
+              write_app: () =>
+                makeWriteAppTool(projectId, runId, emit, {
+                  taskId,
+                  onVersion: (version) => {
+                    versionTracker.value = version;
+                  },
                 }),
-                execute: async ({ table, options }) => {
-                  const result = await queryAppData(projectId, "list", table, [options ?? {}]);
-                  if (!result.ok) return { ok: false, error: result.error };
-                  return { ok: true, rows: result.result };
-                },
-              });
+              query_app_data: () => makeQueryAppDataTool(projectId),
+            };
+            const workerTools: Record<string, Tool> = {};
+            for (const toolName of toolsForCapabilities(spec.capabilities)) {
+              workerTools[toolName] = workerToolFactories[toolName]();
             }
 
             const worker = new ToolLoopAgent({
@@ -751,6 +737,20 @@ export async function executeAgentRun(
       },
     });
 
+    const leadToolFactories: Record<LeadToolName, () => Tool> = {
+      read_project_state: () => makeReadProjectStateTool(projectId),
+      read_artifact: () => makeReadArtifactTool(projectId),
+      read_current_app: () => makeReadCurrentAppTool(projectId),
+      commit_schema: () => makeCommitSchemaTool(projectId, emit, { lock: true }),
+      write_app: () => makeWriteAppTool(projectId, runId, emit, { lock: true }),
+      query_app_data: () => makeQueryAppDataTool(projectId),
+      spawn_worker: () => spawnWorker,
+    };
+    const leadTools: Record<string, Tool> = {};
+    for (const toolName of LEAD_TOOL_NAMES) {
+      leadTools[toolName] = leadToolFactories[toolName]();
+    }
+
     const leadMessages = buildLeadMessages(messages, language);
     const lead = new ToolLoopAgent({
       model: provider(hasImages(messages) ? visionModelId() : leadModelId()),
@@ -759,14 +759,7 @@ export async function executeAgentRun(
         currentVersion,
         language,
       }),
-      tools: {
-        read_project_state: makeReadProjectStateTool(projectId),
-        read_artifact: makeReadArtifactTool(projectId),
-        read_current_app: makeReadCurrentAppTool(projectId),
-        commit_schema: makeCommitSchemaTool(projectId, emit, { lock: true }),
-        write_app: makeWriteAppTool(projectId, runId, emit, { lock: true }),
-        spawn_worker: spawnWorker,
-      },
+      tools: leadTools,
       stopWhen: isStepCount(8),
       maxOutputTokens: 16000,
       toolCallConcurrency: 1,

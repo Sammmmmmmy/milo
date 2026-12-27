@@ -61,7 +61,7 @@ Postgres
 - **Milo = 主对话 Agent / player-coach**：既能直接做事，也能委派。工具：
   - `read_project_state` / `read_artifact` / `read_current_app`
   - `commit_schema`（只增 schema）/ `write_app`（校验并创建版本）
-  - `spawn_worker`
+  - `query_app_data`（只读数据查询）/ `spawn_worker`
 - **Worker = fresh context 专家**：`roleTitle`、`objective`、`instructions`、`capabilities`、`modelProfile`、`includeCurrentApp` 由 Milo 在 `spawn_worker` 时生成，保存在 `agent_tasks.worker_spec`；**代码里没有固定角色名单**。worker 只拿到自己的能力对应的工具、自己的任务说明、项目状态和显式传入的 artifact，不继承完整聊天记录；worker 不能再创建 worker。
 - **能力白名单**：
   - `read`：项目状态、artifact、当前应用 HTML
@@ -79,6 +79,7 @@ Postgres
   | 深度代码审查 / 研究 / 长输出 / 需要 artifact | 委派 worker（read/artifact） | 上下文隔离，只回传摘要/artifact |
   | 多个独立工作流（视觉 + 本地化、审查 + 修复、规划 + 实现） | 2–3 个串行 worker | 独立职责；当前单写者串行，最多 3 个 |
   | 请求意图模糊（问题还是修改） | 先问一句澄清 | 避免猜错方向 |
+- **工具白名单单一来源**：`src/lib/agent/tool-registry.ts` 定义 `CAPABILITY_TOOLS`、`LEAD_TOOL_NAMES`、`TOOL_REGISTRY`；worker 的工具集由 capabilities 派生，prompt 声明、UI 标签也从 registry 取；worker 永不包含 `spawn_worker`；Milo 工具集是显式白名单。`pnpm test:allowlist` 断言：read=3、read+app=4、全能力=7、worker 无 `spawn_worker`、Milo 7 个工具且不含 `save_artifact`。
 - **统一写入流水线**：Milo 和 worker 的 `commit_schema` / `write_app` 来自同一套共享工厂，共用 parse5 + acorn 校验、版本创建、单写者锁、`version_created` / `schema_committed` 事件；Lead 直接写不能绕过校验。worker 仍按 capabilities 最小授权。
 - **默认串行单写者**：同一时刻只有一个写入者；Milo 与 worker 都通过项目锁串行化，最多 3 个 worker；当前不做并行调度和冲突合并。
 
@@ -190,6 +191,7 @@ Postgres
 - 本地端到端：`pnpm build` 通过；`tsc --noEmit` 通过；构建台 / 公开页 / 预览无 hydration error。
 - 真实生成：Team Polls 从 v1 到 v8，包含 schema、投票数据、版本、发布与回滚验证；当前版本 v8，已发布 v6。
 - 动态 Agent：真实双 worker run（Pink Theme UI Worker → English Localization Worker）；v4/v5 动态角色与工具；图片问答 Lead 直接处理（0 worker）。
+- 工具白名单：`pnpm test:allowlist` 通过（worker 7 工具、Milo 7 工具；worker 无 spawn_worker；read=3 / read+app=4 / 全能力=7）；真实数据问答「有多少本书」→ Milo 直接 `query_app_data`，0 worker。
 - 主对话 + 受限专家 worker：本地真实测试三种路径：
   - 改标题/副标题 → Milo 直接 `read_current_app → write_app`，0 worker，v3；
   - 加 `rating` 字段 → Milo 直接 `read_project_state → read_current_app → commit_schema → write_app`，0 worker，v4；
