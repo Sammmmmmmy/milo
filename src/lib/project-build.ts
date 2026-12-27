@@ -3,6 +3,11 @@ import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { validateSourceCode } from "./app-validation";
+import {
+  frontendRoot,
+  isGeneratedApiWrapperPath,
+  layoutForFiles,
+} from "./project-layout";
 
 export type ProjectFiles = Record<string, string>;
 
@@ -73,18 +78,18 @@ function importSpecifiers(code: string): string[] {
   return found;
 }
 
-function isAllowedImport(specifier: string, file: string): boolean {
+function isAllowedImport(specifier: string, relFile: string): boolean {
   if (specifier.startsWith("./") || specifier.startsWith("../")) return true;
-  if (CONFIG_FILE_PATTERN.test(file) && CONFIG_IMPORTS.has(specifier)) return true;
+  if (CONFIG_FILE_PATTERN.test(relFile) && CONFIG_IMPORTS.has(specifier)) return true;
   return ALLOWED_BARE_IMPORTS.has(specifier);
 }
 
-function checkImports(file: string, code: string): string[] {
+function checkImports(fullFile: string, relFile: string, code: string): string[] {
   return importSpecifiers(code)
-    .filter((specifier) => !isAllowedImport(specifier, file))
+    .filter((specifier) => !isAllowedImport(specifier, relFile))
     .map(
       (specifier) =>
-        `${file}: import "${specifier}" is not available. Only react / react-dom and local relative modules can be imported at runtime; remove extra packages.`,
+        `${fullFile}: import "${specifier}" is not available. Only react / react-dom and local relative modules can be imported at runtime; remove extra packages.`,
     );
 }
 
@@ -99,19 +104,19 @@ function checkCss(file: string, code: string): string[] {
   return errors;
 }
 
-function checkIndexHtml(html: string): string[] {
+function checkIndexHtml(html: string, label: string): string[] {
   const errors: string[] = [];
   if (!/<html[\s>]/i.test(html) || !/<\/html>/i.test(html)) {
-    errors.push("index.html must be a complete document with <html> and </html>.");
+    errors.push(`${label} must be a complete document with <html> and </html>.`);
   }
   if (!/<div[^>]*\bid=["']root["'][^>]*>/i.test(html)) {
-    errors.push('index.html must contain a root mount point: <div id="root"></div>.');
+    errors.push(`${label} must contain a root mount point: <div id="root"></div>.`);
   }
   if (/http-equiv\s*=\s*["']Content-Security-Policy["']/i.test(html)) {
     errors.push("Do not include your own CSP meta tag; the host injects it.");
   }
   if (/<(?:script|link|img|iframe|video|audio|source|embed|object)\b[^>]*(?:src|href|data|poster)=["'](?:https?:)?\/\//i.test(html)) {
-    errors.push("index.html must not load external scripts, styles, fonts, images or media.");
+    errors.push(`${label} must not load external scripts, styles, fonts, images or media.`);
   }
   if (/<script\b(?![^>]*\bsrc=)[^>]*>[\s\S]*?\S[\s\S]*?<\/script>/i.test(html)) {
     errors.push("Do not put app logic in inline scripts inside index.html; put React code in src/ and import it from the entry file.");
@@ -122,14 +127,24 @@ function checkIndexHtml(html: string): string[] {
   return errors;
 }
 
-function detectEntry(indexHtml: string, files: ProjectFiles): string {
+function detectEntry(indexHtml: string, relFiles: Record<string, string>): string {
   const match = /<script\b[^>]*\bsrc=["']([^"']+)["'][^>]*>/i.exec(indexHtml);
   if (match) {
-    const candidate = normalizePath(match[1].split("?")[0]);
-    if (candidate && files[candidate]) return candidate;
+    let candidate = normalizePath(match[1].split("?")[0]);
+    if (candidate.startsWith("src/")) {
+      // Vite serves /src/main.jsx relative to the Vite root.
+      const normalized = candidate.replace(/^\/+/, "");
+      if (relFiles[normalized]) return normalized;
+    }
+    for (const prefix of ["", "src/"]) {
+      const full = `${prefix}${candidate}`;
+      if (relFiles[full]) return full;
+    }
+    candidate = candidate.replace(/^\/+/, "");
+    if (relFiles[candidate]) return candidate;
   }
   for (const candidate of ["src/main.jsx", "src/main.tsx", "src/index.jsx", "src/index.tsx"]) {
-    if (files[candidate]) return candidate;
+    if (relFiles[candidate]) return candidate;
   }
   return "src/main.jsx";
 }
@@ -149,6 +164,10 @@ export async function validateAndBuildProject(filesInput: ProjectFiles): Promise
     const filePath = normalizePath(rawPath);
     if (!filePath || filePath.includes("..") || filePath.startsWith("/") || filePath.startsWith("node_modules/")) {
       errors.push(`${rawPath}: invalid project path.`);
+      continue;
+    }
+    if (filePath.startsWith("app/server/") || filePath.startsWith("server/") || filePath.startsWith(".atoms/")) {
+      errors.push(`${filePath}: server/ contract, .atoms/ and other generated platform paths cannot be submitted as app source; the platform generates them.`);
       continue;
     }
     if (!/^[A-Za-z0-9._\-/]+$/.test(filePath)) {
@@ -172,31 +191,47 @@ export async function validateAndBuildProject(filesInput: ProjectFiles): Promise
   const totalChars = paths.reduce((sum, file) => sum + files[file].length, 0);
   if (totalChars > MAX_TOTAL_CHARS) errors.push(`Project is too large (${totalChars} chars); max ${MAX_TOTAL_CHARS}.`);
 
-  if (!files["package.json"]) errors.push("Missing package.json: declare react and react-dom.");
-  if (!files["index.html"]) errors.push("Missing index.html: Vite-style HTML entry with <div id=\"root\"></div>.");
-  if (!files["src/styles.css"] && !paths.some((file) => file.endsWith(".css"))) {
-    errors.push("Add a stylesheet (for example src/styles.css) and import it from src/main.jsx.");
+  const layout = layoutForFiles(files);
+  const root = frontendRoot(layout);
+  const relFiles: Record<string, string> = {};
+  for (const [file, content] of Object.entries(files)) {
+    if (root === "" || file.startsWith(root)) relFiles[file.slice(root.length)] = content;
+  }
+  const rootLabel = root || "";
+  const rootPath = (rel: string) => `${rootLabel}${rel}`;
+
+  if (!relFiles["package.json"]) {
+    errors.push(`Missing ${rootPath("package.json")}: declare react and react-dom (and vite/@vitejs/plugin-react in devDependencies).`);
+  }
+  if (!relFiles["index.html"]) {
+    errors.push(`Missing ${rootPath("index.html")}: Vite-style HTML entry with <div id="root"></div>.`);
+  }
+  if (!paths.some((file) => file.endsWith(".css") && (root === "" || file.startsWith(`${root}src/`)))) {
+    errors.push(`Add a stylesheet (for example ${rootPath("src/styles.css")}) and import it from src/main.jsx.`);
   }
 
   let entry = "src/main.jsx";
   let indexHtml = "";
-  if (files["index.html"]) {
-    indexHtml = files["index.html"];
-    errors.push(...checkIndexHtml(indexHtml));
-    entry = detectEntry(indexHtml, files);
+  if (relFiles["index.html"]) {
+    indexHtml = relFiles["index.html"];
+    errors.push(...checkIndexHtml(indexHtml, rootPath("index.html")));
+    entry = detectEntry(indexHtml, relFiles);
   }
-  if (!files[entry]) {
-    errors.push(`Missing React entry file "${entry}" (expected src/main.jsx or src/main.tsx).`);
+  const entryPath = rootPath(entry);
+  if (!relFiles[entry]) {
+    errors.push(`Missing React entry file "${entryPath}" (expected ${rootPath("src/main.jsx")} or main.tsx).`);
   }
 
-  const jsxFiles = paths.filter((file) => /\.(jsx|tsx)$/.test(file) && file !== entry);
+  const jsxFiles = Object.keys(relFiles).filter(
+    (file) => /^src\/.+\.(jsx|tsx)$/.test(file) && file !== entry,
+  );
   if (jsxFiles.length === 0) {
-    errors.push("A React project needs more than one source file: split the UI into components (for example src/App.jsx).");
+    errors.push(`A React project needs more than one source file: split the UI into components (for example ${rootPath("src/components/Header.jsx")}).`);
   }
 
-  if (files["package.json"]) {
+  if (relFiles["package.json"]) {
     try {
-      const pkg = JSON.parse(files["package.json"]) as {
+      const pkg = JSON.parse(relFiles["package.json"]) as {
         dependencies?: Record<string, string>;
         devDependencies?: Record<string, string>;
       };
@@ -221,22 +256,24 @@ export async function validateAndBuildProject(filesInput: ProjectFiles): Promise
   }
 
   let usesPersistence = false;
-  for (const file of paths) {
-    const content = files[file];
+  for (const file of Object.keys(relFiles)) {
+    const fullPath = rootPath(file);
+    const content = relFiles[file];
     const extension = path.extname(file).toLowerCase();
     if (file.endsWith(".css")) {
-      errors.push(...checkCss(file, content));
+      errors.push(...checkCss(fullPath, content));
       continue;
     }
     if (!SOURCE_EXTENSIONS.has(extension)) continue;
-    if (
-      file !== "src/lib/api.js" &&
-      (/Molecule\s*\.\s*(?:db|api)\b/.test(content) ||
-        /from\s+["'][^"']*lib\/api(?:\.js)?["']/.test(content))
-    ) {
-      usesPersistence = true;
+    if (!isGeneratedApiWrapperPath(fullPath)) {
+      if (
+        /Molecule\s*\.\s*(?:db|api)\b/.test(content) ||
+        /from\s+["'][^"']*(?:lib\/api|api\/request)(?:\.js)?["']/.test(content)
+      ) {
+        usesPersistence = true;
+      }
     }
-    errors.push(...checkImports(file, content));
+    errors.push(...checkImports(fullPath, file, content));
     const loader = extension === ".tsx" ? "tsx" : extension === ".ts" ? "ts" : extension === ".jsx" ? "jsx" : "js";
     let transformed: string;
     try {
@@ -250,14 +287,16 @@ export async function validateAndBuildProject(filesInput: ProjectFiles): Promise
       transformed = result.code;
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
-      errors.push(`${file}: could not compile source: ${message}`);
+      errors.push(`${fullPath}: could not compile source: ${message}`);
       continue;
     }
-    errors.push(...validateSourceCode(transformed, file, "module"));
+    errors.push(...validateSourceCode(transformed, fullPath, "module"));
   }
 
   if (!usesPersistence) {
-    errors.push("The app must persist data through the generated request functions in src/lib/api.js (e.g. list_films) or the injected SDK (window.Molecule.api / window.Molecule.db); no source file references either.");
+    errors.push(
+      `The app must persist data through the generated request functions in ${rootPath("src/api/request.js")} (legacy: ${rootPath("src/lib/api.js")}; e.g. list_films) or the injected SDK (window.Molecule.api / window.Molecule.db); no app source file references them.`,
+    );
   }
 
   if (errors.length) return { ok: false, errors: Array.from(new Set(errors)) };
@@ -273,7 +312,7 @@ export async function validateAndBuildProject(filesInput: ProjectFiles): Promise
     }
 
     const result = await build({
-      entryPoints: [path.join(workDir, entry)],
+      entryPoints: [path.join(workDir, entryPath)],
       bundle: true,
       write: false,
       outdir: path.join(workDir, "__build"),
@@ -289,6 +328,7 @@ export async function validateAndBuildProject(filesInput: ProjectFiles): Promise
         ".tsx": "tsx",
         ".css": "css",
         ".json": "json",
+        ".svg": "dataurl",
       },
       nodePaths: [path.join(process.cwd(), "node_modules")],
       absWorkingDir: process.cwd(),
@@ -303,12 +343,11 @@ export async function validateAndBuildProject(filesInput: ProjectFiles): Promise
     if (!bundledJs) return { ok: false, errors: ["Project build produced no JavaScript output."] };
     let bundledCss = cssFiles.map((file) => file.text).join("\n");
 
-    // Also inline local stylesheet links referenced from index.html (if the project
-    // uses <link rel="stylesheet" href="/src/styles.css"> instead of importing CSS in JS).
     const linkedCss: string[] = [];
     for (const match of indexHtml.matchAll(/<link\b[^>]*\brel=["']stylesheet["'][^>]*\bhref=["']([^"']+)["'][^>]*>/gi)) {
       const cssPath = normalizePath(match[1].split("?")[0]);
-      if (files[cssPath]) linkedCss.push(files[cssPath]);
+      const candidate = cssPath.startsWith("src/") || relFiles[cssPath] ? cssPath : `src/${cssPath}`;
+      if (relFiles[candidate]) linkedCss.push(relFiles[candidate]);
     }
     if (linkedCss.length) bundledCss = [bundledCss, ...linkedCss].filter(Boolean).join("\n");
 
@@ -332,7 +371,7 @@ export async function validateAndBuildProject(filesInput: ProjectFiles): Promise
     if (html.length > 600_000) {
       return { ok: false, errors: [`Built app is too large (${html.length} chars); simplify the project.`] };
     }
-    return { ok: true, html, files, entry, bytes: html.length };
+    return { ok: true, html, files, entry: entryPath, bytes: html.length };
   } catch (error) {
     const buildError = error as { errors?: Array<{ text?: string; location?: { file?: string; line?: number } | null }>; message?: string };
     if (Array.isArray(buildError.errors) && buildError.errors.length) {

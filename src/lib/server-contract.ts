@@ -1,6 +1,13 @@
 import { buildAppApiRoutes } from "./app-api";
 import type { AppApiRoute } from "./app-api";
-import { GENERATED_API_WRAPPER_PATH, requestFunctionName } from "./app-api-client-spec";
+import { requestFunctionName } from "./app-api-client-spec";
+import {
+  apiContractDir,
+  apiWrapperPath,
+  contractFilePaths,
+  frontendRoot,
+  type ProjectLayout,
+} from "./project-layout";
 import type { Project, SchemaSnapshot } from "./types";
 
 /**
@@ -19,8 +26,15 @@ import type { Project, SchemaSnapshot } from "./types";
 export function buildServerContractFiles(input: {
   project: Project;
   schema: SchemaSnapshot;
+  layout?: ProjectLayout;
 }): Record<string, string> {
   const { project } = input;
+  const layout = input.layout ?? "legacy";
+  const frontend = frontendRoot(layout);
+  const wrapperPath = apiWrapperPath(layout);
+  const contractDir = apiContractDir(layout);
+  const contractPaths = contractFilePaths(layout);
+  const isAppLayout = layout === "app";
   const schema = project.schemaSnapshot;
   const projectId = project.id;
   const routes = buildAppApiRoutes(project);
@@ -45,13 +59,14 @@ export function buildServerContractFiles(input: {
     managedBy: "Milo platform",
     runtime: {
       frontend: "React + Vite (JSX)",
-      server: "Platform-managed App API (registered REST wrapper) + Data API",
+      server: "Platform-managed registered REST App API + Data API (no standalone server folder)",
       originalDataApi: dataEndpoint,
       restBase,
       publicPath,
       transport:
-        "src/lib/api.js request function -> window.Molecule.api.<table>.<method>() -> postMessage -> AppFrame -> REST App API -> Data API -> Postgres",
-      generatedFiles: [GENERATED_API_WRAPPER_PATH],
+        `${wrapperPath} request function -> window.Molecule.api.<table>.<method>() -> postMessage -> AppFrame -> REST App API -> Data API -> Postgres`,
+      generatedFiles: [wrapperPath, contractPaths.api, contractPaths.openapi, contractPaths.schema],
+      layout,
       authentication: "none (anonymous public access; per-browser visitorId is not authentication)",
     },
     tables: schema.tables,
@@ -228,7 +243,7 @@ export function buildServerContractFiles(input: {
   const requestFns = (operation: "list" | "get" | "insert" | "update" | "delete" | "count" | "increment") =>
     requestFunctionName(sampleTableName, operation);
   const sdkExamples = [
-    `// src/lib/api.js — auto-generated flat request functions (one per API route)`,
+    `// ${wrapperPath} — auto-generated flat request functions (one per API route)`,
     `import { ${[
       "list",
       "get",
@@ -239,7 +254,7 @@ export function buildServerContractFiles(input: {
       ...(numericColumn ? (["increment"] as const) : []),
     ]
       .map((operation) => requestFns(operation as "list" | "get" | "insert" | "update" | "delete" | "count" | "increment"))
-      .join(", ")} } from "./lib/api.js";`,
+      .join(", ")} } from "${isAppLayout ? "./api/request.js" : "./lib/api.js"}";`,
     "",
     `// 列表（GET ${restBase}/${sampleTableName}）`,
     `const rows = await ${requestFns("list")}({ where: { ${sampleColumns[0]?.name ?? "id"}: ${JSON.stringify(Object.values(sampleRow)[0] ?? "sample")} }, order: "created_at:desc", limit: 50 });`,
@@ -260,25 +275,27 @@ export function buildServerContractFiles(input: {
     `// Each generated function calls window.Molecule.api.${sampleTableName}.<method>() underneath.`,
   ].join("\n");
 
-  const apiDoc = `# App API / Server Contract
+  const apiDoc = `# ${isAppLayout ? "App API Layer" : "App API / Server Contract"}
 
-> **Platform-managed.** The server runs on the Milo platform; this project does not
-> ship a separate Node process. The REST routes below are registered by the platform
-> from this app's schema and wrap the existing Data API. \`server/\` is the contract
-> and interface reference for those routes.
+> **Platform-managed backend, project-local interface layer.** The server runtime is
+> hosted by the Milo platform; the REST routes below are registered from this app's
+> schema and wrap the existing Data API. ${isAppLayout
+    ? `This folder (\`app/frontend/src/api\`) contains the generated interface layer: request functions plus contract docs. There is no standalone server/ folder in the project.`
+    : `\`server/\` is the contract and interface reference for those routes.`}
 
 ## Two layers
 
 1. **App API (registered REST wrapper)** — \`${restBase}\`
-   - Each route has an HTTP method, path, handler and a dedicated generated SDK
-     request method on \`window.Molecule.api\`.
-   - Example: \`GET ${restBase}/${sampleTableName}\` ↔ \`window.Molecule.api.${sampleTableName}.list(...)\`.
+   - Each route has an HTTP method, path, handler and one generated flat request
+     function (\`${requestFunctionName(sampleTableName, "list")}()\`, etc.) that calls
+     \`window.Molecule.api.<table>.<method>()\` underneath.
+   - Example: \`GET ${restBase}/${sampleTableName}\` ↔ \`${requestFunctionName(sampleTableName, "list")}()\` ↔ \`window.Molecule.api.${sampleTableName}.list(...)\`.
 2. **Data API (original lower-level endpoint)** — \`POST ${dataEndpoint}\`
    - Body: \`{ method, table, args }\` with \`list/get/insert/update/delete/count/increment\`.
    - Still available through \`window.Molecule.db\`; App API handlers call it internally.
 
 The registry, HTTP dispatcher, this document, \`openapi.json\`, \`schema.json\`, the
-auto-generated \`src/lib/api.js\` request functions and the injected client SDK are all
+auto-generated \`${wrapperPath}\` request functions and the injected client SDK are all
 generated from the same route definitions.
 
 ## Registered routes
@@ -306,12 +323,12 @@ All routes return \`{ "ok": true, "result": … }\` on success and
 
 ## Generated request functions (src/lib/api.js)
 
-The platform generates \`src/lib/api.js\` at commit time: **one flat request function per
+The platform generates \`${wrapperPath}\` at commit time: **one flat request function per
 API route**, e.g. \`list_films()\`, \`get_films()\`, \`create_films()\`, \`update_films()\`,
 \`delete_films()\`, \`count_films()\`, \`increment_films()\`. Each function calls
 \`window.Molecule.api.<table>.<method>()\` underneath, which sends requests through the
 iframe bridge to the registered REST routes. Import and call these functions in React
-components; do not edit \`src/lib/api.js\` (it is regenerated on every commit).
+components; do not edit \`${wrapperPath}\` (it is regenerated on every commit).
 
 \`\`\`js
 ${sdkExamples}
@@ -324,7 +341,7 @@ does not use browser \`fetch\` directly.
 
 \`\`\`text
 React component
-  → ${requestFns("list")}(...)                          # generated flat request function in src/lib/api.js
+  → ${requestFns("list")}(...)                          # generated request function in ${wrapperPath}
   → window.Molecule.api.${sampleTableName}.list(...)    # underlying namespaced client
   → postMessage to AppFrame (host page)
   → ${restBase}/${sampleTableName}                     # registered REST route
@@ -332,6 +349,17 @@ React component
   → Postgres schema "${schemaName}"
   → result back to React
 \`\`\`
+
+## Project files (${isAppLayout ? "app/frontend" : "legacy root layout"})
+
+${isAppLayout ? `- \`app/frontend/src/api/request.js\` — generated flat request functions (one per API route; read-only)
+- \`app/frontend/src/api/api.md\` — this reference
+- \`app/frontend/src/api/openapi.json\` — OpenAPI 3.1 for the registered routes
+- \`app/frontend/src/api/schema.json\` — data model + registered route table
+- \`app/frontend/src/\` — React source (components, pages, styles)
+- No standalone \`server/\` folder; the backend is platform-managed.` : `- \`src/lib/api.js\` — generated flat request functions (one per API route; read-only)
+- \`server/\` — this contract folder
+- The backend is platform-managed.`}
 
 ## Access and isolation
 
@@ -359,7 +387,7 @@ Generated by **Milo** as a Vite + React (JSX) project.
 │  └─ lib/api.js            Auto-generated request functions (one per API route; read-only)
 └─ server/                  Platform-managed interface contract (this folder)
    ├─ README.md
-   ├─ api.md                Registered REST App API + SDK request methods
+   ├─ api.md                Registered REST App API + request functions
    ├─ openapi.json          OpenAPI 3.1 for the registered routes
    └─ schema.json           Data model + registered route table
 \`\`\`
@@ -367,11 +395,11 @@ Generated by **Milo** as a Vite + React (JSX) project.
 ## Frontend
 
 - React 19 + Vite, written as real multi-file JSX.
-- Data access imports the auto-generated flat request functions from \`src/lib/api.js\`,
+- Data access imports the auto-generated flat request functions from \`${wrapperPath}\`,
   e.g. \`list_${sampleTableName}()\`, \`create_${sampleTableName}(row)\`,
   \`update_${sampleTableName}(id, patch)\`, \`delete_${sampleTableName}(id)\`; one function per
   registered API route. They call \`window.Molecule.api.<table>.<method>()\` underneath.
-  \`src/lib/api.js\` is regenerated on commit and should not be edited.
+  \`${wrapperPath}\` is regenerated on commit and should not be edited.
   \`window.Molecule.db\` remains available for low-level access.
 - Styles live in \`src/styles.css\`; components are split under \`src/components/\`.
 
@@ -383,10 +411,10 @@ The server is **managed by the Milo platform**; no Node process is deployed here
 - **Data API (original lower-level endpoint):** \`POST ${dataEndpoint}\`
 - **Database:** dedicated Postgres schema \`${schemaName}\`
 - **Contract:** \`server/api.md\`, \`server/openapi.json\`, \`server/schema.json\`
-- **Transport:** React → generated request function in \`src/lib/api.js\` → \`window.Molecule.api.<table>.<method>()\` → iframe bridge → App API → Data API → Postgres
+- **Transport:** React → generated request function in \`${wrapperPath}\` → \`window.Molecule.api.<table>.<method>()\` → iframe bridge → App API → Data API → Postgres
 
 Every registered REST route maps to exactly one generated request function; HTTP routes,
-OpenAPI, api.md and \`src/lib/api.js\` are all derived from the same route table. This gives the project
+OpenAPI, api.md and \`${wrapperPath}\` are all derived from the same route table. This gives the project
 a clear frontend/server interface without per-app server deployment or credentials.
 
 ## Public page
@@ -401,10 +429,11 @@ Published version: \`${publicPath}\` (same registered App API and data).
 - Schema is additive-only; max 4 tables, 8 columns each, no foreign keys.
 `;
 
-  return {
-    "server/README.md": readme,
-    "server/api.md": apiDoc,
-    "server/openapi.json": JSON.stringify(openapi, null, 2),
-    "server/schema.json": JSON.stringify(schemaDoc, null, 2),
+  const result: Record<string, string> = {
+    [contractPaths.api]: apiDoc,
+    [contractPaths.openapi]: JSON.stringify(openapi, null, 2),
+    [contractPaths.schema]: JSON.stringify(schemaDoc, null, 2),
   };
+  if (contractPaths.readme) result[contractPaths.readme] = readme;
+  return result;
 }
