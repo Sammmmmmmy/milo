@@ -111,6 +111,7 @@ Postgres
   - `worker`：名字与正文左对齐，状态点是名字后的红 / 橙 / 绿点，带 `WORKER` 小标识；展示「目标 → 执行过程（实际工具调用）→ 总结」；完成后显示 `完成 · 回到 Milo`，失败显示 `失败 · 回到 Milo`
   - Milo 回来后再说话、再委派下一个 worker；最后 `Milo 汇总并回复`；Milo 自己写入时最后是 `Milo 直接修改并回复`
   - 不再把 Milo 动作集中在顶部，也不用 worker 卡片、tabs、capability 列表或「串行」文字
+- **Markdown 渲染**：执行过程、最终回复、工作流详情共用渲染器；支持 GFM 表格（宽表横向滚动、列不截断）、`---` 分隔线、引用块、链接、代码块、1–6 级标题、列表、行内 code/bold；不再出现原始 `| 优先级 | 问题 |` 表格文本。
 - **过程旁白**：每次工具调用前 Milo 用一两句自然语言说话；runtime 在工具执行前捕获模型中间文本（`lead_note`），所以读取状态后、委派前会有一句 Milo 自己的话。它不是工具、不是强制步骤、不暴露隐藏思维链；旧 run 不会补，新 run 才有。
 - **直接处理**：0 worker 的 run 也显示执行过程；纯问答展开后是 Milo 的动作（如有）+ `Milo 直接回答`；Milo 自己写应用时显示 `Milo 直接修改并回复`（动作包含读取当前应用 / 提交数据模型 / 写入应用）；直接回答且不调用工具时没有旁白。
 - 执行过程内容超过 **420px** 时在区域内滚动；未滚到底时底部显示淡出渐变，滚到底后渐变隐藏。
@@ -193,6 +194,7 @@ Postgres
 - 本地端到端：`pnpm build` 通过；`tsc --noEmit` 通过；构建台 / 公开页 / 预览无 hydration error。
 - 真实生成：Team Polls 从 v1 到 v8，包含 schema、投票数据、版本、发布与回滚验证；当前版本 v8，已发布 v6。
 - 动态 Agent：真实双 worker run（Pink Theme UI Worker → English Localization Worker）；v4/v5 动态角色与工具；图片问答 Lead 直接处理（0 worker）。
+- Markdown 表格修复：并行审查 run 中执行过程 2 个表格 + 1 条分隔线、最终回复 2 个表格正常渲染；宽表 wrapper 可横向滚动（overflow-x: auto，scrollWidth > clientWidth），原始 `| --- |` 文本消失。
 - 工具白名单：`pnpm test:allowlist` 通过（worker 7 工具、Milo 8 工具；worker 无 spawn_worker；read=3 / read+app=4 / 全能力=7）；真实数据问答「有多少本书」→ Milo 直接 `query_app_data`，0 worker。
 - 只读并行 + reason：两个只读审查 worker 在同一 step 启动（11.12s 同时 started，33.48s / 39.23s 分别 finished），时间线显示 `并行`、reason 分别对应正确；Milo 最终汇总；临时项目已清理。Milo 直接 `save_artifact` 验证成功。
 - 主对话 + 受限专家 worker：本地真实测试三种路径：

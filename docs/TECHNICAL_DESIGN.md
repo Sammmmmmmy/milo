@@ -152,6 +152,7 @@ DeepSeek API（deepseek-v4-pro / deepseek-flash）
   | schema | commit_schema（只增校验） |
   | app | write_app（结构校验 + 建版本） |
   | data | query_app_data（只读，P1） |
+- **Markdown 渲染（2026-12-27，当前）**：`MarkdownLite` 新增 GFM 表格（`w-max min-w-full` + 外层 `overflow-x-auto` 横向滚动；对齐、转义、code 内 pipe）、`---` 分隔线、引用块、链接、4–6 级标题；执行过程/最终回复/工作流详情共用。真实并行审查 run 验证 4 个表格 + 分隔线，无原始 `| --- |`。
 - **自动跟随修复（2026-12-27，当前）**：`autoRun` 从“运行中 → 有 worker → runs[0]”改为 `runs[0]`，保证最新 0-worker 直接编辑/问答不被跳过；实测数据问答后自动跟随显示 Milo → 结束（3.7s，最终回复）；手动 pinned run 仍可回看旧 run。
 - **工作流结束节点（2026-12-27，当前）**：`EndNode` 位于最后组下方居中（y=ROW_Y+组数×CHAIN_STEP）；收尾边来自最后组全部 worker（并行汇合）或 Milo（直接回答），标签「完成/失败」；显示成败、耗时、最终版本/最终回复；失败显示运行失败；点击 End 打开 Lead 详情。并行 run 4 节点/4 边；Team Polls v8 4 节点/3 边；直接 run Milo→End。
 - **工作流并发拓扑（2026-12-27，当前）**：`WorkflowCanvas.groupWorkers` 根据 worker 事件 seq 检测重叠；并行 worker 并排居中（拓扑布局表达并发），Milo→每个 worker 都标「创建」，不再加「并行」边/徽标/计数；串行仍单列链（创建/串行）。并行审查 run 验证两 worker 并排（x=-184/184）+ 2 条「创建」边；Team Polls v8 串行 run 验证 3 节点/2 边（创建/串行）；截图 `final-workflow-parallel-zh.png`。
