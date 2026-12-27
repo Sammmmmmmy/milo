@@ -80,7 +80,7 @@ Postgres
   | 多个独立工作流（视觉 + 本地化、审查 + 修复、规划 + 实现） | 2–3 个 worker；只读调查可并行，写者串行 | 独立职责；写者单写者，最多 3 个 active |
   | 请求意图模糊（问题还是修改） | 先问一句澄清 | 避免猜错方向 |
 - **工具白名单单一来源**：`src/lib/agent/tool-registry.ts` 定义 `CAPABILITY_TOOLS`、`LEAD_TOOL_NAMES`、`TOOL_REGISTRY`；worker 的工具集由 capabilities 派生，prompt 声明、UI 标签也从 registry 取；worker 永不包含 `spawn_worker`；Milo 工具集是显式白名单（8 个，含 `save_artifact`、`query_app_data`）。`pnpm test:allowlist` 断言：read=3、read+app=4、全能力=7、worker 无 `spawn_worker`、Milo 8 个工具。
-- **只读并行 + 委派 reason**：只读 worker（read / artifact / data，无 app/schema）在同一 step 连续 `spawn_worker` 时可并发（Lead `toolCallConcurrency: 3`）；writer worker 与 Milo 写入仍走项目锁串行。`spawn_worker.reason` 在 `委派给 X — 原因` 中显示；时间线给并发 worker 标 `并行`；`save_artifact` 也可由 Milo 调用，用来给 worker 留 artifact。**工作流画布也按真实并发拓扑渲染**：重叠 worker 并排、边标「并行」、节点带 `并行` 徽标；串行 run 仍画链（「创建 / 串行」）。
+- **只读并行 + 委派 reason**：只读 worker（read / artifact / data，无 app/schema）在同一 step 连续 `spawn_worker` 时可并发（Lead `toolCallConcurrency: 3`）；writer worker 与 Milo 写入仍走项目锁串行。`spawn_worker.reason` 在 `委派给 X — 原因` 中显示；时间线给并发 worker 标 `并行`；`save_artifact` 也可由 Milo 调用，用来给 worker 留 artifact。**工作流画布也按真实并发拓扑渲染**：重叠 worker 并排同一层、边仍标「创建」；串行 run 仍画链（「创建 / 串行」）；不额外写「并行」文字。
 - **统一写入流水线**：Milo 和 worker 的 `commit_schema` / `write_app` 来自同一套共享工厂，共用 parse5 + acorn 校验、版本创建、单写者锁、`version_created` / `schema_committed` 事件；Lead 直接写不能绕过校验。worker 仍按 capabilities 最小授权。
 - **写者串行、只读并行**：同一时刻只有一个写入者（Milo + writer worker 通过项目锁串行）；只读 worker 可在同一 step 并发（最多 3 个 active）；不做并行写 / 冲突合并。
 
@@ -175,7 +175,7 @@ Postgres
 - ❌ **没有自动化测试套件**：目前是 `pnpm build`、`tsc`、脚本 + 手动 Puppeteer 验证；`pnpm lint` 仍有 3 个既有错误（AppFrame / WorkflowCanvas / runtime），不阻塞构建，但不够干净。
 - ❌ **无重试 / 取消按钮**：run 失败后需要重新发送；没有取消运行；错误信息没有分类和用户友好翻译。
 - ❌ **无多用户 / 权限 / 限流 / 成本上限**：任何人拿到构建台地址都能触发模型调用和修改项目；公开部署前建议加访问限制和配额。
-- ⚠️ **只读并行，不做并行写**：只读 worker 可并发；writer 仍串行，没有乐观锁 / 分支合并 / 冲突回滚。工作流画布与时间线都已表达 `并行`；并行写/冲突合并仍不做。
+- ⚠️ **只读并行，不做并行写**：只读 worker 可并发；writer 仍串行，没有乐观锁 / 分支合并 / 冲突回滚。工作流画布通过并排布局、时间线通过 `并行` 小标签表达并发；并行写/冲突合并仍不做。
 - ⚠️ **委派 reason 由模型填写**：prompt 要求每次 `spawn_worker` 带一句话 reason，但 schema 为可选（避免模型漏填时直接失败）；偶尔可能缺失。
 - ❌ **生成应用限制**：单文件 HTML、无外部网络/资源、schema 只增、最多 4 表/8 列、无 FK、无 AI QA；复杂应用需要多轮对话。
 - ⚠️ **直接改 vs 委派依赖模型判断**：Milo 拥有完整 builder 工具，是否直接改由 prompt 决策表 + 模型判断；新应用默认 worker、极小单表应用可直接建；模糊请求“先问一句”目前是 prompt 约束，未做强制；同一请求的拆分数可能不同。
@@ -204,7 +204,7 @@ Postgres
 - 语言一致性：真实两轮验证（新应用 + 审查编辑）中 worker 角色名为「阅读清单应用构建者」「阅读清单代码审查与修复师」，objective、instructions、worker 总结、版本摘要与 Milo 旁白全部为中文；技术标识符保持英文；临时项目已清理。
 - 时序时间线 + 过程旁白：真实书签编辑 run（95s，2 worker）验证 4 条 Milo 旁白（读取状态前、读产物前、委派前、worker 回传后）与 2 次委派交错；UI 按真实顺序渲染、worker 名字与正文对齐、旧 run 可回放、直接处理显示 `Milo 直接回答`；mock 播放与真实 run 均验证；临时项目已清理。
 - 执行过程滚动：Team Polls 内容 873px / 视口 420px，滚动到底渐变消失；电影项目 736px / 420px；版本 v3 完整摘要正常展示。
-- 工作流画布：串行 run（Team Polls v8）3 节点、2 条边（Milo → Pink → English，边标「创建 / 串行」）；并行 run（阅读清单只读审查）Milo + 两个 worker 并排（x=-184 / 184），2 条「并行」边、Lead 显示「2 个 worker · 并行」、节点带 `并行` 徽标；自动跟随、run 切换、节点详情正常。
+- 工作流画布：串行 run（Team Polls v8）3 节点、2 条边（Milo → Pink → English，边标「创建 / 串行」）；并行 run（阅读清单只读审查）Milo + 两个 worker 并排（x=-184 / 184），2 条「创建」边，工具栏/Lead 只显示 `2 个 worker`；自动跟随、run 切换、节点详情正常。
 - 线上：首页 `200`、标题 `Milo — Atoms Demo`；`/api/health` `200`（数据库连接正常）、`/api/projects` `200`；线上真实生成 run 成功；Railway 使用 Node 22.24.0。
 
 ---

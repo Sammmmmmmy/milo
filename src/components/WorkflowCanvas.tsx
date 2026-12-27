@@ -156,7 +156,6 @@ function LeadNode({ data, selected }: NodeProps) {
   const run = data.run as WorkflowRun;
   const tools = (data.tools as string[]) ?? [];
   const workerCount = Number(data.workerCount ?? 0);
-  const parallelWorkerCount = Number(data.parallelWorkerCount ?? 0);
   const workerLabel =
     workerCount === 0
       ? t("Direct")
@@ -195,7 +194,6 @@ function LeadNode({ data, selected }: NodeProps) {
         ))}
         <span className="ml-auto text-[10px] font-semibold text-indigo-600">
           {workerLabel}
-          {parallelWorkerCount > 0 ? ` · ${t("Parallel")}` : ""}
         </span>
       </div>
     </div>
@@ -217,7 +215,6 @@ function WorkerNode({ data, selected }: NodeProps) {
     typeof resultVersion.number === "number" ? resultVersion.number : null;
   const duration = durationSeconds(task.createdAt, task.finishedAt);
   const objective = task.workerSpec?.objective ?? "";
-  const parallel = data.parallel === true;
 
   return (
     <div
@@ -246,14 +243,7 @@ function WorkerNode({ data, selected }: NodeProps) {
             <h3 className="text-[13px] font-bold leading-5 text-slate-900">
               {task.roleTitle}
             </h3>
-            <span className="flex items-center gap-1">
-              {parallel ? (
-                <span className="rounded-full bg-violet-50 px-1.5 py-0.5 text-[9px] font-semibold text-violet-700 ring-1 ring-violet-100">
-                  {t("Parallel")}
-                </span>
-              ) : null}
-              <StatusPill status={task.status} />
-            </span>
+            <StatusPill status={task.status} />
           </div>
         </div>
       </div>
@@ -453,9 +443,6 @@ export default function WorkflowCanvas({ projectId }: { projectId: string }) {
     // Layout by actual concurrency: read-only workers may overlap and are
     // placed side by side under Milo; writer workers stay in serial rows.
     const groups = groupWorkers(runTasks, runEvents);
-    const parallelWorkers = groups
-      .filter((group) => group.parallel)
-      .reduce((count, group) => count + group.tasks.length, 0);
     const groupByTask = new Map<string, WorkerGroup>();
     for (const group of groups) {
       for (const task of group.tasks) groupByTask.set(task.id, group);
@@ -479,7 +466,6 @@ export default function WorkflowCanvas({ projectId }: { projectId: string }) {
             events: runEvents,
             artifacts: runArtifacts,
             runStatus: run.status,
-            parallel: group.parallel,
           },
           style: { width: NODE_WIDTH },
         });
@@ -495,7 +481,6 @@ export default function WorkflowCanvas({ projectId }: { projectId: string }) {
           run,
           tools: runLeadTools,
           workerCount: runTasks.length,
-          parallelWorkerCount: parallelWorkers,
         },
         style: { width: NODE_WIDTH },
       },
@@ -509,16 +494,10 @@ export default function WorkflowCanvas({ projectId }: { projectId: string }) {
         groupIndex === 0
           ? [{ id: leadId }]
           : (previousGroup?.tasks ?? []).map((task) => ({ id: `worker-${task.id}` }));
-      const label =
-        groupIndex === 0
-          ? group.parallel
-            ? t("Parallel")
-            : t("spawns")
-          : group.parallel
-            ? t("Parallel")
-            : previousGroup?.parallel
-              ? t("Done")
-              : t("Serial");
+      // Topology speaks for itself: parallel groups sit side by side, and
+      // every edge from Milo is a spawn (创建). Edges between groups represent
+      // serial execution order (串行).
+      const label = groupIndex === 0 ? t("spawns") : t("Serial");
       for (const source of sources) {
         for (const task of group.tasks) {
           nextEdges.push({
@@ -588,10 +567,6 @@ export default function WorkflowCanvas({ projectId }: { projectId: string }) {
     if (count === 1) return t("1 worker");
     return t("{count} workers", { count });
   }
-
-  const hasParallelWorkers = selectedRun
-    ? groupWorkers(selectedRun.tasks, selectedRun.events).some((group) => group.parallel)
-    : false;
 
   if (loading && runs.length === 0) {
     return (
@@ -737,7 +712,6 @@ export default function WorkflowCanvas({ projectId }: { projectId: string }) {
         ) : null}
         <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[10px] font-medium text-slate-500">
           {workerLabel(tasks.length)}
-          {hasParallelWorkers ? ` · ${t("Parallel")}` : ""}
         </span>
         <span className="ml-auto flex items-center gap-1.5">
           <button
