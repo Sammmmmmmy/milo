@@ -148,7 +148,22 @@ export default function RunExecution({
   const status: "succeeded" | "failed" | "running" | "idle" = running
     ? "running"
     : normStatus(run?.status);
-  const leadTools = events.filter((event) => event.type === "lead_tool");
+  const leadTools = events.filter(
+    (event) => event.type === "lead_tool" && asString(event.toolName) !== "save_plan",
+  );
+  const planEvent = [...events].reverse().find((event) => event.type === "plan_created");
+  const planSummary = asString(planEvent?.summary);
+  const planSteps = Array.isArray(planEvent?.steps)
+    ? planEvent.steps
+        .map((step) => {
+          if (!step || typeof step !== "object") return null;
+          const record = step as Record<string, unknown>;
+          const title = asString(record.title);
+          if (!title) return null;
+          return { title, workerRole: asString(record.workerRole) };
+        })
+        .filter((step): step is { title: string; workerRole: string } => Boolean(step))
+    : [];
   const orderedTasks = [...tasks].sort((a, b) => a.taskIndex - b.taskIndex);
   const showExecution =
     runIsRunning || orderedTasks.length > 0 || leadTools.length > 0 || status === "failed";
@@ -262,6 +277,27 @@ export default function RunExecution({
                   className="execution-scroll scrollbar-thin"
                 >
                   <div className="run-flow">
+                {planSummary || planSteps.length ? (
+                  <div className="mb-3">
+                    <div className="run-label">{t("Plan")}</div>
+                    {planSummary ? <div className="run-value">{planSummary}</div> : null}
+                    {planSteps.length ? (
+                      <ol className="mt-1 space-y-0.5 text-[10.5px] leading-[1.65] text-slate-600">
+                        {planSteps.map((step, index) => (
+                          <li key={`${step.title}-${index}`} className="flex gap-1.5">
+                            <span className="shrink-0 text-slate-400">{index + 1}.</span>
+                            <span>
+                              {step.title}
+                              {step.workerRole ? (
+                                <span className="text-slate-400"> · {step.workerRole}</span>
+                              ) : null}
+                            </span>
+                          </li>
+                        ))}
+                      </ol>
+                    ) : null}
+                  </div>
+                ) : null}
                 {leadTools.length || orderedTasks.length ? (
                   <div className="run-actions mb-2">
                     {leadTools.map((event) => (

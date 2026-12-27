@@ -741,6 +741,48 @@ export default function WorkflowCanvas({ projectId }: { projectId: string }) {
                   </p>
                 </div>
               ) : null}
+              {(() => {
+                const planEvent = [...selectedRun.events]
+                  .reverse()
+                  .find((event) => event.type === "plan_created");
+                if (!planEvent) return null;
+                const summary = asString(planEvent.payload.summary);
+                const steps = Array.isArray(planEvent.payload.steps)
+                  ? planEvent.payload.steps
+                  : [];
+                return (
+                  <div className="mb-3">
+                    <div className="text-[9px] font-bold uppercase tracking-[0.12em] text-slate-400">
+                      {t("Plan")}
+                    </div>
+                    {summary ? (
+                      <p className="mt-1 whitespace-pre-wrap break-words text-slate-700">{summary}</p>
+                    ) : null}
+                    {steps.length ? (
+                      <ol className="mt-1.5 space-y-0.5 text-[10.5px] leading-5 text-slate-600">
+                        {steps.map((step, index) => {
+                          if (!step || typeof step !== "object") return null;
+                          const record = step as Record<string, unknown>;
+                          const title = asString(record.title);
+                          if (!title) return null;
+                          const workerRole = asString(record.workerRole);
+                          return (
+                            <li key={`${title}-${index}`} className="flex gap-1.5">
+                              <span className="shrink-0 text-slate-400">{index + 1}.</span>
+                              <span>
+                                {title}
+                                {workerRole ? (
+                                  <span className="text-slate-400"> · {workerRole}</span>
+                                ) : null}
+                              </span>
+                            </li>
+                          );
+                        })}
+                      </ol>
+                    ) : null}
+                  </div>
+                );
+              })()}
               <div>
                 <div className="text-[9px] font-bold uppercase tracking-[0.12em] text-slate-400">
                   {t("Tools")}

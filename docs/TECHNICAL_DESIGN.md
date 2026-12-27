@@ -138,7 +138,7 @@ DeepSeek API（deepseek-v4-pro / deepseek-flash）
 
 完整设计见 [AGENT_ARCHITECTURE.md](./AGENT_ARCHITECTURE.md) §4。这里只记接口与运行契约：
 
-- **Lead**（唯一固定 Agent）：工具只有 `read_state / spawn_worker / finish`；不能写代码/schema。
+- **Lead / Milo**（唯一固定 Agent）：工具为 `read_project_state / read_artifact / save_plan / spawn_worker`；不能写代码/schema。创建 worker 前必须调用 `save_plan`（一句话摘要 + 1–3 个有序步骤），计划以 `plan_created` 事件持久化，在执行过程顶部和 Lead 节点详情展示；未保存计划时 `spawn_worker` 被拒绝。
 - **Worker**（每次 fresh `ToolLoopAgent`）：由 Lead 生成 `WorkerSpec`：
   ```ts
   { role_title, objective, instructions, capabilities, input_artifact_ids?, include_current_app?, model_profile? }
@@ -153,7 +153,7 @@ DeepSeek API（deepseek-v4-pro / deepseek-flash）
   | data | query_app_data（只读，P1） |
 - **单写者**：`schema`/`app` 能力同一时刻只能有一个 worker 持有；用 DB 行锁/标志实现；默认串行，P0 不做并行写。
 - **上下文隔离**：worker 只看「平台安全提示 + WorkerSpec 指令 + 项目快照 + 显式传入的 artifact」，不含完整聊天史。
-- **预算**：Lead 最多 4 worker；每个 worker ≤6 steps；run ≤240s；token 上限；DeepSeek thinking 关闭（已验证）。
+- **预算**：Lead 最多 3 worker、8 steps；每个 worker ≤10 steps；run ≤300s；token 上限；DeepSeek thinking 关闭（已验证）。
 - **流式**：`agent.stream()` + `createAgentUIStreamResponse`/`pipeAgentUIStreamToResponse` 输出 UI 事件；`agent_events` 落库供回放。
 - 两个 spike 已通过：设计委派（`scripts/spike.mjs`）、完整应用生成（`scripts/spike-app.mjs`）；结果与发现见 [AGENT_ARCHITECTURE.md](./AGENT_ARCHITECTURE.md) §5.6/5.7。
 
@@ -308,7 +308,7 @@ DeepSeek API（deepseek-v4-pro / deepseek-flash）
 - 已完成：platform 表 + `app_<id>` multi-schema；`commit_schema` 只增校验；`write_app`（parse5 + acorn + 资源/AST 校验）与版本；Data API + `window.Molecule.db` SDK + sandbox iframe + postMessage 桥；Lead/worker runtime（动态 WorkerSpec、capability 工具、artifact、单写者、SSE、agent_events）；版本/发布/回滚；首页、构建台、公开页；匿名 `visitorId`；生产构建。
 - 已验证：生成（Lead → 动态 worker → schema → app → version）、两条 prompt（新应用与视觉编辑）、跨浏览器 one-vote（两个独立 visitorId）、publish/rollback、公开页、首页自动发起、生产构建与 hydration。
 - 尚未完成：Railway + Postgres 公网部署（需用户 GitHub/Railway 授权）；README 中的 live URL；提交文档（待用户姓名）。
-- 与本文的偏差：投票计数通过 SDK `increment` 原子更新；每浏览器身份通过 `visitorId`；Lead 最多 3 workers、6 steps，worker 10 steps；本地方案用 Docker Postgres。
+- 与本文的偏差：投票计数通过 SDK `increment` 原子更新；每浏览器身份通过 `visitorId`；Lead 最多 3 workers、8 steps（含 `save_plan`），worker 10 steps；Lead 必须先用 `save_plan` 保存结构化计划；本地方案用 Docker Postgres。
 - 后续增强（2026-12-27）：平台 UI 支持中英文切换（cookie + Accept-Language）；chat 请求带 `language`，Lead/worker 按当前语言回复并生成对应语言的应用文案；旧版本应用内容不自动翻译。
 - 后续增强（2026-12-27）：Atoms 风格 Code 视图（`app/` 虚拟文件树 / 标签 / 行号 / highlight.js 语法高亮 / 复制下载）；不展示 `assets/` 文件夹——源码是单文件 HTML，内联 SVG/图片保留在 `index.html` 中；Team Polls 已生成 v3 中文版。
 - 后续增强（2026-12-27）：动态工作流画布（构建台「工作流」Tab）+ `GET /api/projects/[id]/workflow`；按 run 展示 Lead → 动态 worker 串行链、工具、版本/schema/artifact、节点详情；运行历史 + 2s 轮询。独立全屏页已移除。已验证 10 次真实 run、v4/v5 动态角色与工具、v6/v8 双 worker 串行链、v1 schema 产出、图片问答 Lead 直接处理、运行期间新 run 自动出现、中英文与构建台入口。
@@ -317,7 +317,8 @@ DeepSeek API（deepseek-v4-pro / deepseek-flash）
 - UI 细节（2026-12-27）：roster 去标签、单行平铺/横向滑动；自定义 run 菜单替代原生 select；按钮统一图标样式（公开链接/发布/刷新）；移除冗余说明文案；Worker 总结改自定义折叠箭头；画布/聊天区同步。
 - 后续增强（2026-12-27）：配色统一——Worker 完成卡改白卡 + 绿色状态点、worker roster 标签白底 + 状态点、版本卡/用户气泡/Lead/选中态统一 indigo；Team Polls v5 主按钮改 indigo；公开页与一票逻辑回归通过。
 - 后续增强（2026-12-27）：构建台「工作流」Tab + React Flow 无限画布（`WorkflowCanvas`）：Lead / worker 任务节点、自动布局、边标记、拖拽/缩放/平移/小地图、节点详情抽屉、run 下拉、自动跟随最新、2s 轮询；已验证节点渲染、缩放、节点详情、run 切换与自动跟随、中英文。
-- 对话区重做（2026-12-27，当前）：`RunExecution` 组件 + `latestRun` 状态字段；Milo 命名；默认折叠、展开为单竖线 + worker 横线分支；状态点；目标/执行过程/总结；版本卡内嵌对话框；移除旧 Working Process/worker lane/串行标签/全屏页/聊天区工作流入口；`worker_tool` 展示实际工具调用；中英文工具标签。真实 v8 run 与临时新应用 live run 验证通过（运行中橙色点、成功后折叠、版本卡、预览、工作流 Milo 节点）；临时项目已清理。
+- 对话区重做（2026-12-27，当前）：`RunExecution` 组件 + `latestRun` 状态字段；Milo 命名；默认折叠、展开为单竖线 + worker 横线分支；状态点；规划/目标/执行过程/总结；版本卡内嵌对话框；移除旧 Working Process/worker lane/串行标签/全屏页/聊天区工作流入口；`worker_tool` 展示实际工具调用；中英文工具标签。真实 v8 run 与临时新应用 live run 验证通过（运行中橙色点、成功后折叠、版本卡、预览、工作流 Milo 节点）；临时项目已清理。
+- 显式规划（2026-12-27，当前）：Leader 新增 `save_plan` 工具（summary + 1–3 步），`plan_created` 事件持久化；`spawn_worker` 在无计划时返回错误；计划展示在聊天执行过程顶部与工作流 Lead 节点详情；Lead 上限 8 steps。真实待办应用生成验证（39s）：`save_plan` → `plan_created` → `spawn_worker` → worker → v1；临时项目已清理。
 - 后续增强（2026-12-27）：对话图片上传。`messages.images` JSONB 保存压缩后的 data URL；构建台支持选择/粘贴/拖拽，最多 4 张；Lead 以真实多模态 messages 读取对话（最近 8 条），worker 接收最近用户消息里的图片；含图时自动切到 `deepseek-v4-flash-vision-exp`（`VISION_MODEL` 可覆盖）。已验证：图片问答、跨轮图片追问、vision worker 参考截图生成 v4；图片仅作为对话上下文，不进入生成应用源码。
 
 ## 17. 参考

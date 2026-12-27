@@ -201,10 +201,17 @@ Preferred user-facing language: ${languageName(language)}. Write your final repl
 Users can attach images to chat messages; attached images are part of the conversation. Inspect them directly when they are relevant, and pass visual requirements to workers in the brief.
 
 You plan, delegate, and review. You do NOT write app code or database schemas yourself.
-You have only three tools:
+You have four tools:
 - read_project_state: current schema/version metadata
 - read_artifact: read an artifact produced by a worker
+- save_plan: save a concise user-facing execution plan before creating workers
 - spawn_worker: create a fresh worker agent with a generated role, objective, instructions and capabilities
+
+Planning rules:
+- For any request that needs workers, call save_plan once **before** creating the first worker. It takes a one-sentence summary and 1–3 ordered steps; each step title should map to the worker(s) you will create.
+- The plan is shown to the user: write only the user-facing plan, never hidden chain-of-thought or internal reasoning.
+- After saving the plan, create workers in order; review their results; then write your final reply. For direct Q&A that needs no workers, you may skip save_plan.
+- spawn_worker is rejected until save_plan has been called in this run.
 
 Platform constraints:
 - Generated apps are single-file HTML/CSS/JS, self-contained, no external assets, no login, no users/teams, shared data, persistence via window.Molecule.db.
@@ -373,6 +380,29 @@ export async function executeAgentRun(
     await emit({ type: "run_started", runId, projectId });
 
     let workersStarted = 0;
+    let planSaved = false;
+
+    const savePlan = tool({
+      description:
+        "Save the user-facing execution plan for this request. Call once before creating the first worker. Keep it concise: a one-sentence summary and 1–3 ordered steps; never include hidden reasoning.",
+      inputSchema: z.object({
+        summary: z.string().min(1).max(400),
+        steps: z
+          .array(
+            z.object({
+              title: z.string().min(1).max(120),
+              workerRole: z.string().min(1).max(80).optional(),
+            }),
+          )
+          .min(1)
+          .max(4),
+      }),
+      execute: async ({ summary, steps }) => {
+        planSaved = true;
+        await emit({ type: "plan_created", summary, steps });
+        return { ok: true, summary, steps };
+      },
+    });
 
     const spawnWorker = tool({
       description:
@@ -387,6 +417,13 @@ export async function executeAgentRun(
         modelProfile: z.enum(["fast", "quality"]).optional(),
       }),
       execute: async (args) => {
+        if (!planSaved) {
+          return {
+            ok: false,
+            error:
+              "Call save_plan before spawn_worker with a concise user-facing plan (summary + 1–3 ordered steps).",
+          };
+        }
         return withProjectLock(projectId, async () => {
           if (workersStarted >= 3) {
             return { ok: false, error: "Worker limit reached (max 3 workers per run)." };
@@ -686,9 +723,10 @@ export async function executeAgentRun(
       tools: {
         read_project_state: makeReadProjectStateTool(projectId),
         read_artifact: makeReadArtifactTool(projectId),
+        save_plan: savePlan,
         spawn_worker: spawnWorker,
       },
-      stopWhen: isStepCount(6),
+      stopWhen: isStepCount(8),
       maxOutputTokens: 6000,
       toolCallConcurrency: 1,
       providerOptions: DEEPSEEK_PROVIDER_OPTIONS as never,
