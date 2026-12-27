@@ -11,13 +11,13 @@
 
 Milo 是一个用自然语言生成可运行 Web 应用的多 Agent 产品。
 
-用户描述需求后，固定的编排者 **Milo** 在运行时决定任务、动态创建 worker；worker 通过受限工具写入数据模型和单文件 HTML 应用，应用拥有真实的 Postgres 数据和版本历史，可以预览、回滚、发布，并通过公开链接匿名访问。
+用户描述需求后，主对话 Agent **Milo** 自己判断：直接回答、自己修改，还是委派 worker。Milo 拥有完整 builder 工具（读取当前应用、提交 schema、写入应用），能直接完成局部小改；复杂/较大任务再动态创建 fresh-context 的 worker。应用拥有真实的 Postgres 数据和版本历史，可以预览、回滚、发布，并通过公开链接匿名访问。
 
 核心闭环：
 
 ```text
-描述需求 → Milo 规划 → 动态 worker 生成应用与数据模型
-→ 预览 / 版本历史 / 回滚 / 发布 → /p/<projectId> 公开访问
+描述需求 → Milo 判断：直接回答 / 自己改 / 委派 worker
+→ 生成应用与数据模型 → 预览 / 版本历史 / 回滚 / 发布 → /p/<projectId> 公开访问
 ```
 
 在线 Demo 首页即可描述需求、创建应用；生成的应用支持创建投票等真实交互、Postgres 持久化、版本迭代和发布。以本地演示项目为例：生成出来的投票应用可以创建投票（2–4 个选项）、每浏览器一票、实时查看结果，数据保存在 Postgres，刷新后保留。
@@ -41,8 +41,11 @@ Browser
   └─ 公开页 /p/<projectId>（已发布版本，同一套 SDK）
 
 Next.js
-  ├─ Milo（固定编排者）：read_project_state / read_artifact / spawn_worker
-  ├─ Worker（每次新建）：read / artifact / schema / app / data 能力
+  ├─ Milo（主对话 / player-coach）：
+  │     read_project_state / read_artifact / read_current_app
+  │     commit_schema / write_app / spawn_worker
+  ├─ Worker（每次新建，最小权限）：
+  │     read / artifact / schema / app / data 能力（read 含 read_current_app）
   ├─ Data API（参数化 SQL、schema 校验）
   └─ 版本 / 发布 / 回滚
 
@@ -51,18 +54,33 @@ Postgres
   └─ 应用 schema：polls / options / votes 等
 ```
 
-### 2.2 动态 Agent：只固定 Milo，worker 运行时生成
+### 2.2 主对话 + 受限专家 worker（Claude Code 式 player-coach）
 
-- **Milo** 是唯一的固定编排者；不直接写代码或 schema，只负责理解需求、拆分任务、创建 worker、验收结果和最终回复。
-- worker 的 `roleTitle`、`objective`、`instructions`、`capabilities` 由 Milo 在调用 `spawn_worker` 时生成，保存在 `agent_tasks.worker_spec`，**代码里没有 Emma / Bob / Alex 之类的固定角色名单**。
-- worker 是 fresh agent：只拿到自己的能力对应的工具、自己的任务说明、项目状态和显式传入的 artifact，不继承完整聊天记录。
-- capability 目录固定，构成安全边界：
-  - `read`：读取项目状态、artifact
-  - `artifact`：保存需求 / 设计等产物
+参考 Claude Code 的 **main conversation + subagents**：主对话有完整工具，能直接做事；subagent 是带工具白名单、全新上下文、独立职责的专家，用于上下文隔离、长输出、独立工作流和专项 brief，而不是替主对话“补能力”。
+
+- **Milo = 主对话 Agent / player-coach**：既能直接做事，也能委派。工具：
+  - `read_project_state` / `read_artifact` / `read_current_app`
+  - `commit_schema`（只增 schema）/ `write_app`（校验并创建版本）
+  - `spawn_worker`
+- **Worker = fresh context 专家**：`roleTitle`、`objective`、`instructions`、`capabilities`、`modelProfile`、`includeCurrentApp` 由 Milo 在 `spawn_worker` 时生成，保存在 `agent_tasks.worker_spec`；**代码里没有固定角色名单**。worker 只拿到自己的能力对应的工具、自己的任务说明、项目状态和显式传入的 artifact，不继承完整聊天记录；worker 不能再创建 worker。
+- **能力白名单**：
+  - `read`：项目状态、artifact、当前应用 HTML
+  - `artifact`：保存需求 / 设计 / 审查产物
   - `schema`：只增数据模型
   - `app`：校验并提交单文件 HTML，创建版本
   - `data`：只读查询应用数据
-- 默认**串行单写者**：同一时刻只有一个 worker 写入；Milo 等一个 worker 结束再创建下一个，最多 3 个 worker。当前不做并行调度和冲突合并。
+- **Milo 什么时候自己做 / 什么时候委派**（prompt 决策表；不是硬编码路由）：
+  | 场景 | 处理 | 原因 |
+  |---|---|---|
+  | 问答、解释、建议、确认 | Milo 直接回答 | 不需要写状态 |
+  | 局部小改（文案/标题/颜色/间距/小布局/小 bug）、简单 schema 增量 | Milo 直接：`read_current_app → [commit_schema] → write_app` | 延迟低、上下文已在主对话，避免 worker 开销 |
+  | 大多数新应用 | 默认委派 builder worker | fresh context + 专属 brief，生成质量更稳 |
+  | 大改 / 重构 / 多区块构建 / 多步实现 | 委派 worker | 任务大，fresh context 与聚焦角色更合适 |
+  | 深度代码审查 / 研究 / 长输出 / 需要 artifact | 委派 worker（read/artifact） | 上下文隔离，只回传摘要/artifact |
+  | 多个独立工作流（视觉 + 本地化、审查 + 修复、规划 + 实现） | 2–3 个串行 worker | 独立职责；当前单写者串行，最多 3 个 |
+  | 请求意图模糊（问题还是修改） | 先问一句澄清 | 避免猜错方向 |
+- **统一写入流水线**：Milo 和 worker 的 `commit_schema` / `write_app` 来自同一套共享工厂，共用 parse5 + acorn 校验、版本创建、单写者锁、`version_created` / `schema_committed` 事件；Lead 直接写不能绕过校验。worker 仍按 capabilities 最小授权。
+- **默认串行单写者**：同一时刻只有一个写入者；Milo 与 worker 都通过项目锁串行化，最多 3 个 worker；当前不做并行调度和冲突合并。
 
 ### 2.3 生成应用与真实数据
 
@@ -87,12 +105,12 @@ Postgres
 
 - 最新一轮对话：用户消息 → Milo 回复；顶部 Milo 名字字号最大且无圆点；默认折叠「查看执行过程」，标题与 Milo 名字左对齐、不缩进，右侧只显示状态点（绿成功 / 橙运行中 / 红失败）和耗时，不显示 worker 数量。
 - 展开后只有内容区缩进，按真实时间顺序交替展示：
-  - `Milo`：自然语言旁白 + 实际工具动作（读取项目状态 / 读取产物 / 委派给某 worker），动作是普通文本行 + 扳手 icon
+  - `Milo`：自然语言旁白 + 实际工具动作（读取项目状态 / 读取产物 / 读取当前应用 / 提交数据模型 / 写入应用 / 委派给某 worker），动作是普通文本行 + 扳手 icon
   - `worker`：名字与正文左对齐，状态点是名字后的红 / 橙 / 绿点，带 `WORKER` 小标识；展示「目标 → 执行过程（实际工具调用）→ 总结」；完成后显示 `完成 · 回到 Milo`，失败显示 `失败 · 回到 Milo`
-  - Milo 回来后再说话、再委派下一个 worker；最后 `Milo 汇总并回复`
+  - Milo 回来后再说话、再委派下一个 worker；最后 `Milo 汇总并回复`；Milo 自己写入时最后是 `Milo 直接修改并回复`
   - 不再把 Milo 动作集中在顶部，也不用 worker 卡片、tabs、capability 列表或「串行」文字
 - **过程旁白**：每次工具调用前 Milo 用一两句自然语言说话；runtime 在工具执行前捕获模型中间文本（`lead_note`），所以读取状态后、委派前会有一句 Milo 自己的话。它不是工具、不是强制步骤、不暴露隐藏思维链；旧 run 不会补，新 run 才有。
-- **直接处理**：0 worker 的 run 也显示执行过程；展开后是 Milo 的动作（如有）+ `Milo 直接回答`；直接回答且不调用工具时没有旁白。
+- **直接处理**：0 worker 的 run 也显示执行过程；纯问答展开后是 Milo 的动作（如有）+ `Milo 直接回答`；Milo 自己写应用时显示 `Milo 直接修改并回复`（动作包含读取当前应用 / 提交数据模型 / 写入应用）；直接回答且不调用工具时没有旁白。
 - 执行过程内容超过 **420px** 时在区域内滚动；未滚到底时底部显示淡出渐变，滚到底后渐变隐藏。
 - 版本卡摘要和 worker 总结**完整展示**，保留 Markdown；worker prompt 要求 `write_app` 版本摘要简洁（1–2 句、尽量 ≤180 字符），详细根因放到最终回复。
 - 版本卡内嵌在 Milo 对话框中：版本号、完整摘要、预览；不展示字节数；不展示 v7 → v8 中间链。
@@ -117,6 +135,7 @@ Postgres
 | 串行单写者，不做并行 | 生成应用和 schema 只有一份，并行写需要锁、合并和冲突回滚；串行更容易保证结果一致，也更符合多数请求只 1–2 个 worker 的实际 |
 | 单文件 HTML，不做文件 bundle | 生成、预览、版本、公开页、沙箱和回滚都更简单可靠；Code 视图只是虚拟拆分 |
 | schema 只增不改 | 避免生成应用的数据结构被破坏；最多 4 表 / 8 列，覆盖常见小应用 |
+| 主对话 + 受限专家 worker | 参考 Claude Code：主对话有完整 builder 工具，小改自己做；worker 用于上下文隔离、长输出、独立工作流与专项 brief，而不是替主对话补能力；两边共用校验/版本/锁 |
 | 不做 AI 自检 | 用确定的 parse5 / acorn / schema / SDK 校验替代 reviewer Agent；不保证功能 100% 正确，也不自动修复 |
 | 回滚只回代码 | 数据是真实用户数据，不能随代码回滚；需要用户重新发布 |
 | 保留 `window.Molecule.*` SDK 标识符 | 产品更名为 Milo，但运行时 SDK 标识符保留兼容旧生成应用；产品 UI、prompt、文档已统一为 Milo |
@@ -130,7 +149,7 @@ Postgres
 
 - ✅ **真实交互**：生成的 Team Polls 可创建投票、投票、看实时结果；不是静态展示。
 - ✅ **真实数据持久化**：每个应用独立 Postgres schema，经 `window.Molecule.db` 读写；刷新和换浏览器后数据保留；每浏览器一票。
-- ✅ **基本流程**：描述需求 → Milo 动态创建 worker → 生成应用 / schema → 预览 → 对话迭代 → 版本历史 → 回滚 → 发布 → `/p/<projectId>` 公开访问。
+- ✅ **基本流程**：描述需求 → Milo 判断直接改/委派 worker → 生成应用 / schema → 预览 → 对话迭代 → 版本历史 → 回滚 → 发布 → `/p/<projectId>` 公开访问。
 - ✅ **延展能力（不止一个）**：
   - 版本历史 / 回滚 / 发布 / 公开链接
   - 对话图片上传与多模态
@@ -139,7 +158,8 @@ Postgres
   - Data 面板与 schema 迭代
   - 中英文界面
   - 新对话区（Milo、真实时间线、过程旁白、直接处理、状态点、滚动 + 淡出、版本卡内嵌对话框、完整摘要）
-- ✅ **动态 Agent**：Milo 固定；worker 由 Milo 运行时生成；没有固定角色名单。
+- ✅ **主对话 + 受限专家 worker**：Milo 可自己直接改应用/schema（`read_current_app`、`commit_schema`、`write_app`），也可动态创建 worker；worker 带能力白名单、fresh context；参考 Claude Code main + subagents。
+- ✅ **动态 Agent**：worker 由 Milo 运行时生成；没有固定角色名单；worker 不能再创建 worker。
 - ✅ **真实时间线 + Milo 过程旁白**：按事件顺序交替展示 Milo 与 worker；Milo 在工具调用前自然说话（读取后、委派前）；旧 run 可回放时间线，新 run 有旁白。
 - ✅ **确定性校验与沙箱**：`write_app` 校验、iframe 沙箱、postMessage SDK 桥、参数化 Data API。
 - ✅ **无登录**：首页、构建台、公开页均无需注册。
@@ -155,6 +175,8 @@ Postgres
 - ❌ **无多用户 / 权限 / 限流 / 成本上限**：任何人拿到构建台地址都能触发模型调用和修改项目；公开部署前建议加访问限制和配额。
 - ❌ **不支持并行 worker**：串行是刻意取舍；没有乐观锁 / 合并 / 冲突回滚。
 - ❌ **生成应用限制**：单文件 HTML、无外部网络/资源、schema 只增、最多 4 表/8 列、无 FK、无 AI QA；复杂应用需要多轮对话。
+- ⚠️ **直接改 vs 委派依赖模型判断**：Milo 拥有完整 builder 工具，是否直接改由 prompt 决策表 + 模型判断；新应用默认 worker、极小单表应用可直接建；模糊请求“先问一句”目前是 prompt 约束，未做强制；同一请求的拆分数可能不同。
+- ⚠️ **直接编辑的上下文成本**：Milo 直接改需要读取完整 HTML 并重新提交，token/上下文成本比 worker 高；大改仍建议委派。
 - ❌ **对话区只有最新一轮执行过程**：历史 run 的任务/工具/最终回复在工作流 Tab 回放；消息历史保留，但不重建每轮旧执行过程。
 - ⚠️ **旧 run 没有过程旁白**：`lead_note` 只对新增 run 生效；此前已完成的 run 只回放 Milo 动作、worker 和最终回复；直接回答且不调用工具时没有旁白。
 - ❌ **Workflow 只读回放**：不能重跑、取消、编辑或跨项目聚合；每 2s 轮询，最多最近 20 次 run。
@@ -168,6 +190,11 @@ Postgres
 - 本地端到端：`pnpm build` 通过；`tsc --noEmit` 通过；构建台 / 公开页 / 预览无 hydration error。
 - 真实生成：Team Polls 从 v1 到 v8，包含 schema、投票数据、版本、发布与回滚验证；当前版本 v8，已发布 v6。
 - 动态 Agent：真实双 worker run（Pink Theme UI Worker → English Localization Worker）；v4/v5 动态角色与工具；图片问答 Lead 直接处理（0 worker）。
+- 主对话 + 受限专家 worker：本地真实测试三种路径：
+  - 改标题/副标题 → Milo 直接 `read_current_app → write_app`，0 worker，v3；
+  - 加 `rating` 字段 → Milo 直接 `read_project_state → read_current_app → commit_schema → write_app`，0 worker，v4；
+  - 新建待办应用 → Milo 委派「待办应用构建员」worker（`commit_schema → write_app`），v1；
+  - 时间线显示「读取当前应用 / 提交数据模型 / 写入应用」与 `Milo 直接修改并回复`；临时新应用已清理。
 - 新对话区：真实 v8 run 与一次临时新应用 live run 验证通过（运行中橙色状态点、成功后自动折叠、版本卡、预览、工作流 Milo 节点、中英文）；临时项目已清理。
 - 语言一致性：真实两轮验证（新应用 + 审查编辑）中 worker 角色名为「阅读清单应用构建者」「阅读清单代码审查与修复师」，objective、instructions、worker 总结、版本摘要与 Milo 旁白全部为中文；技术标识符保持英文；临时项目已清理。
 - 时序时间线 + 过程旁白：真实书签编辑 run（95s，2 worker）验证 4 条 Milo 旁白（读取状态前、读产物前、委派前、worker 回传后）与 2 次委派交错；UI 按真实顺序渲染、worker 名字与正文对齐、旧 run 可回放、直接处理显示 `Milo 直接回答`；mock 播放与真实 run 均验证；临时项目已清理。

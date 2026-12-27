@@ -123,7 +123,7 @@ type TimelineItem =
       objective: string;
       tools: string[];
     }
-  | { kind: "final"; key: string; direct: boolean };
+  | { kind: "final"; key: string; direct: boolean; edited: boolean };
 
 function buildTimeline(events: UiEvent[], tasks: UiTask[], showFinal: boolean): TimelineItem[] {
   const taskById = new Map(tasks.map((task) => [task.id, task]));
@@ -182,7 +182,12 @@ function buildTimeline(events: UiEvent[], tasks: UiTask[], showFinal: boolean): 
   }
 
   if (showFinal) {
-    items.push({ kind: "final", key: "final", direct: tasks.length === 0 });
+    const edited = events.some(
+      (event) =>
+        event.type === "lead_tool" &&
+        (asString(event.toolName) === "write_app" || asString(event.toolName) === "commit_schema"),
+    );
+    items.push({ kind: "final", key: "final", direct: tasks.length === 0, edited });
   }
   return items;
 }
@@ -460,7 +465,11 @@ export default function RunExecution({
                           <div className="run-tl-head">
                             <span className="run-tl-actor">{t("Milo")}</span>
                             <span className="run-tl-note">
-                              {item.direct ? t("Answered directly") : t("Summarized and replied")}
+                              {item.direct
+                                ? item.edited
+                                  ? t("Edited and replied")
+                                  : t("Answered directly")
+                                : t("Summarized and replied")}
                             </span>
                           </div>
                         </div>

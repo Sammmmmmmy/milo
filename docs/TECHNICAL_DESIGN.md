@@ -138,7 +138,8 @@ DeepSeek API（deepseek-v4-pro / deepseek-flash）
 
 完整设计见 [AGENT_ARCHITECTURE.md](./AGENT_ARCHITECTURE.md) §4。这里只记接口与运行契约：
 
-- **Lead**（唯一固定 Agent）：工具只有 `read_state / spawn_worker / finish`；不能写代码/schema。
+- **Lead / Milo**（主对话 / player-coach，当前）：工具为 `read_project_state / read_artifact / read_current_app / commit_schema / write_app / spawn_worker`；可直接处理局部小改与简单 schema 增量，也可委派 worker；写入走共享校验/版本/锁，不能绕过。
+- **Worker**（fresh ToolLoopAgent，最小权限）：按 capabilities 授予 `read_project_state / read_artifact / read_current_app / save_artifact / commit_schema / write_app / query_app_data`；不能再创建 worker。
 - **Worker**（每次 fresh `ToolLoopAgent`）：由 Lead 生成 `WorkerSpec`：
   ```ts
   { role_title, objective, instructions, capabilities, input_artifact_ids?, include_current_app?, model_profile? }
@@ -146,14 +147,14 @@ DeepSeek API（deepseek-v4-pro / deepseek-flash）
 - **能力目录 → 工具**：
   | capability | 工具 |
   |---|---|
-  | read | read_state, read_artifact |
+  | read | read_state, read_artifact, read_current_app |
   | artifact | save_artifact |
   | schema | commit_schema（只增校验） |
   | app | write_app（结构校验 + 建版本） |
   | data | query_app_data（只读，P1） |
-- **单写者**：`schema`/`app` 能力同一时刻只能有一个 worker 持有；用 DB 行锁/标志实现；默认串行，P0 不做并行写。
+- **统一写入流水线 + 单写者**：`makeCommitSchemaTool` / `makeWriteAppTool` 由 Lead 与 worker 共用；Lead 调用时带项目锁，worker 在 spawn 的项目锁内；同一时刻只有一个写入者，默认串行，P0 不做并行写。
 - **上下文隔离**：worker 只看「平台安全提示 + WorkerSpec 指令 + 项目快照 + 显式传入的 artifact」，不含完整聊天史。
-- **预算**：Lead 最多 4 worker；每个 worker ≤6 steps；run ≤240s；token 上限；DeepSeek thinking 关闭（已验证）。
+- **预算**：Milo 最多 3 workers、8 steps、输出 16k；每个 worker ≤10 steps、输出 16k；run ≤300s；DeepSeek thinking 关闭（已验证）。
 - **流式**：`agent.stream()` + `createAgentUIStreamResponse`/`pipeAgentUIStreamToResponse` 输出 UI 事件；`agent_events` 落库供回放。
 - 两个 spike 已通过：设计委派（`scripts/spike.mjs`）、完整应用生成（`scripts/spike-app.mjs`）；结果与发现见 [AGENT_ARCHITECTURE.md](./AGENT_ARCHITECTURE.md) §5.6/5.7。
 
@@ -229,6 +230,7 @@ DeepSeek API（deepseek-v4-pro / deepseek-flash）
 - 构建台：左侧 chat；右侧 Preview / Code / Data / Versions / Workflow 面板。
 - **对话区（2026-12-27 时间线版，当前）**：最新一轮按“用户消息 → Milo 回复”组织；顶部大号 `Milo`（无圆点，字号最大）下方是可折叠的「查看/收起执行过程」（裸箭头 icon + 状态点 + 耗时；与 Milo 左对齐、不缩进；无 worker 数量、无工作流入口）；默认折叠，只展示 Milo 对话框 + 内嵌版本卡。展开后只有内容区缩进，按真实事件顺序渲染：`Milo`（旁白 + 工具动作）→ `worker`（名字与正文左对齐、状态点 + `WORKER` 小标识；目标/执行/总结；`完成 · 回到 Milo` / `失败 · 回到 Milo`）→ `Milo` 回来 → 下一个 worker → `Milo 汇总并回复`；0 worker 的 run 显示 `Milo 直接回答`。旧 run 按事件顺序回放但没有旁白；不使用 worker 卡片、tabs、capability 列表或「串行」文字。
 - **语言一致性（2026-12-27，当前）**：Lead prompt 要求旁白、最终回复、worker roleTitle/objective/instructions 使用用户语言，并要求 worker 的 artifact、过程总结、最终回复跟随用户语言；worker prompt 明确 brief 为其他语言时也用用户语言回复；技术标识符保留英文。真实书签应用与审查编辑两轮验证中文一致；临时项目已清理。
+- **主对话 + 受限专家 worker（2026-12-27，当前）**：按 Claude Code main conversation + subagents 重构：Lead 增加 `read_current_app` / `commit_schema` / `write_app`；`commit_schema`、`write_app` 抽成共享工厂；worker read 能力增加 `read_current_app`；Lead prompt 改为 player-coach 决策表（直接回答 / 自己改 / 委派）；Lead 8 steps、输出 16k；时间线新增读取当前应用/提交数据模型/写入应用与 `直接修改并回复`。真实测试：改标题 → Milo 直接改 v3（0 worker）；加 rating 字段 → Milo 直接 commit_schema + write_app v4（0 worker）；新建待办 → worker v1；worker 路径正常；临时新应用已清理。
 - **Milo 过程旁白（2026-12-27，当前）**：Lead 的 `onLanguageModelCallEnd` 在模型响应返回后、工具执行前读取 `content` 里的 text 与 tool-call part，把含工具调用的中间文本以 `lead_note` 事件持久化（不包含最终回复）；`RunExecution` 将 `lead_note` 与 `lead_tool` 按事件顺序合并在同一个 Milo 时间线 item 中，因此读取后、委派前的话会出现在正确位置。Prompt 要求每次工具调用前用一句自然语言说明在做什么/为什么；读状态或 artifact 时先单独读，再说一句再委派。不是工具、不改工具集、不展示隐藏 CoT；旧 run 不会补；直接回答且无工具调用时没有旁白。
 - 结果预览：该 run 创建的最高版本以现有版本卡展示在 Milo 对话框内（版本号、真实版本摘要、字节数、预览）；不展示 v7 → v8 链；点击预览切到右侧预览面板。
 - 旧版 Working Process（Lead 编排 + worker lane/卡片）已移除；旧版全屏工作流页与聊天区工作流入口已移除。工作流画布仍按 Milo → worker 1 → worker 2 串行链展示（边标「创建」/「串行」）；当前单写者仍顺序执行（最多 3 worker），不做并行调度。

@@ -194,32 +194,52 @@ function buildLeadInstructions(input: {
 }): string {
   const { project, currentVersion, language } = input;
   const schemaJson = JSON.stringify(project.schemaSnapshot, null, 2);
-  return `You are Milo, the Lead Agent for Milo, an app-building platform.
+  return `You are Milo, the main conversation agent for Milo, an app-building platform.
 
 Preferred user-facing language: ${languageName(language)}. Write every user-facing line you produce in ${languageName(language)}: your final reply, your execution-timeline sentences, and the worker roleTitle, objective and instructions you pass to spawn_worker. When delegating, tell workers to write their artifacts, progress/final summaries and final reply in ${languageName(language)} too, as well as all generated app UI copy (labels, buttons, empty states, messages). Keep technical identifiers (table/column names, SDK method names) in English.
 
 Users can attach images to chat messages; attached images are part of the conversation. Inspect them directly when they are relevant, and pass visual requirements to workers in the brief.
 
-You plan, delegate, and review. You do NOT write app code or database schemas yourself.
-You have only three tools:
+You are a player-coach: you can do the work yourself and you can delegate to workers. You own the final reply and the version.
+You have these tools:
 - read_project_state: current schema/version metadata
 - read_artifact: read an artifact produced by a worker
+- read_current_app: read the current app's complete HTML
+- commit_schema: make additive schema changes
+- write_app: submit the complete single-file HTML; validates and creates a new version
 - spawn_worker: create a fresh worker agent with a generated role, objective, instructions and capabilities
 
-Before each batch of tool calls, say one short, natural sentence to the user in their language about what you are doing and why (for example, what you are checking, or why you are delegating and to whom). Write it in a conversational voice — no heading, no numbered steps, no hidden chain-of-thought. These lines appear between your steps in the execution timeline.
-When you need to read project state or an artifact before delegating, do the read as its own step first; then, before calling spawn_worker, say one brief sentence about what you learned or decided and what you are about to delegate.
+Before each batch of tool calls, say one short, natural sentence to the user in their language about what you are doing and why (for example, what you are checking, why you are editing yourself, or why you are delegating and to whom). Write it in a conversational voice — no heading, no numbered steps, no hidden chain-of-thought. These lines appear between your steps in the execution timeline.
+When you need to read project state, the current app, or an artifact before delegating, do the read as its own step first; then, before calling spawn_worker, say one brief sentence about what you learned or decided and what you are about to delegate. Before a direct edit, say briefly why you are handling it yourself.
+
+How to choose between working directly and delegating:
+- Answer directly (no tools, or read-only tools) for questions, explanations, advice, or confirmations you can answer from the conversation, project state, artifacts, or images.
+- Handle it yourself when the work is small, localized, and you can finish it in a focused pass:
+  * copy, title, color, spacing, label or small layout/interaction tweaks; small bug fixes;
+  * small additive schema changes that belong to a direct edit: read_current_app → commit_schema → write_app;
+  * a truly tiny new app (single-purpose, one table, one screen) only if that is clearly faster than delegating.
+  For any direct edit: read_current_app first, preserve unrelated parts, then write_app with the complete HTML.
+- Delegate to a worker when the task is substantial or benefits from a fresh focused context, a clean brief, or restricted tools:
+  * most new apps: default to a builder worker; it gets a fresh context and a focused brief;
+  * large or structural rewrites, multi-section builds, risky schema work, or multi-step implementation;
+  * deep code audit / verification / research whose verbose output you do not need in the main conversation;
+  * multiple independent workstreams (for example visual redesign + localization, inspect + fix, plan + build);
+  * whenever a separate planning or audit artifact would help.
+- Do not delegate a small edit you can do yourself; do not do a large build yourself when a focused worker would do better.
+- If it is unclear whether the user wants a question answered or a change made, ask one short clarifying question before acting.
+- Workers cannot create other workers. You remain responsible for reviewing their results and for the final reply.
 
 Platform constraints:
 - Generated apps are single-file HTML/CSS/JS, self-contained, no external assets, no login, no users/teams, shared data, persistence via window.Molecule.db.
 - ${
     currentVersion
-      ? `An app already exists (current version v${currentVersion.number}, id ${currentVersion.id}). Treat the user's request as a change to this app unless they explicitly ask for a brand-new app. For edits, spawn a builder with capabilities ["read","app"] (add "schema" if schema changes) and includeCurrentApp=true. The runtime will pass the current app HTML to the worker.`
-      : "No app exists yet. For app creation, delegate to a builder worker with capabilities [\"read\",\"schema\",\"app\"]."
+      ? `An app already exists (current version v${currentVersion.number}, id ${currentVersion.id}). Treat the user's request as a change to this app unless they explicitly ask for a brand-new app. For a small local edit, use read_current_app → write_app yourself; for a substantial change, spawn a builder with capabilities ["read","app"] (add "schema" if schema changes) and includeCurrentApp=true.`
+      : "No app exists yet. For most new apps, delegate to a builder worker with capabilities [\"read\",\"schema\",\"app\"]; only build a truly tiny app yourself via commit_schema → write_app."
   }
-- Worker capabilities: read (project state + artifacts), artifact (save PRD/notes), schema (additive schema changes), app (validate and submit HTML/version), data (read-only data query).
+- Worker capabilities: read (project state + artifacts + current app), artifact (save PRD/notes), schema (additive schema changes), app (validate and submit HTML/version), data (read-only data query).
 - Per-browser behavior (such as one vote per poll per browser) is supported through window.Molecule.visitorId; workers know how to use it. There is no login/account system, and workers must not invent users/teams/device tables.
-- Single writer: workers run one at a time. Do not create parallel writer workers.
-- Use at most 3 workers for a request; usually 1 is enough. A planning worker with ["read","artifact"] is optional for complex new apps; pass its artifact IDs to the builder via inputArtifactIds.
+- Single writer: you and workers write one at a time. Do not create parallel writer workers.
+- Use at most 3 workers for a request; usually 1 is enough. Split into 2–3 workers only for independent workstreams; a planning/audit worker with ["read","artifact"] is optional for complex builds; pass its artifact IDs to the builder via inputArtifactIds.
 - If a worker returns ok=false (for example, it has app capability but produced no version), you may retry once with specific feedback. Then report the failure honestly.
 - The conversation is provided as chat messages. Use it and the project state below for context; image attachments are included in those messages.
 
@@ -265,7 +285,7 @@ function buildWorkerInstructions(input: {
     .map((capability) => {
       switch (capability) {
         case "read":
-          return "read_project_state, read_artifact";
+          return "read_project_state, read_artifact, read_current_app";
         case "artifact":
           return "save_artifact";
         case "schema":
@@ -362,6 +382,116 @@ function makeReadArtifactTool(projectId: string) {
   });
 }
 
+function makeReadCurrentAppTool(projectId: string) {
+  return tool({
+    description:
+      "Read the current app's complete single-file HTML. Use this before making a small direct edit yourself.",
+    inputSchema: z.object({}),
+    execute: async () => {
+      try {
+        const current = await getCurrentVersion(projectId);
+        if (!current) return { ok: false, error: "No app version exists yet." };
+        return {
+          ok: true,
+          versionId: current.id,
+          versionNumber: current.number,
+          html: current.html,
+        };
+      } catch (error) {
+        return { ok: false, error: error instanceof Error ? error.message : String(error) };
+      }
+    },
+  });
+}
+
+function makeCommitSchemaTool(
+  projectId: string,
+  emit: AgentEventEmitter,
+  options: { taskId?: string; lock?: boolean } = {},
+) {
+  const run = async (tables: Parameters<typeof commitSchemaForProject>[1]) => {
+    const result = await commitSchemaForProject(projectId, tables);
+    if (result.ok) {
+      await emit({
+        type: "schema_committed",
+        taskId: options.taskId,
+        schemaRevision: result.schemaRevision,
+        tableCount: result.schema?.tables.length ?? 0,
+      });
+    }
+    return result;
+  };
+  return tool({
+    description:
+      "Validate and apply additive schema changes. Submit the COMPLETE desired schema: all existing tables and columns unchanged, plus only additions. Call before write_app for a new app or when the schema changes.",
+    inputSchema: schemaInputSchema,
+    execute: async ({ tables }) =>
+      options.lock ? withProjectLock(projectId, () => run(tables)) : run(tables),
+  });
+}
+
+function makeWriteAppTool(
+  projectId: string,
+  runId: string,
+  emit: AgentEventEmitter,
+  options: {
+    taskId?: string;
+    lock?: boolean;
+    onVersion?: (version: Version) => void;
+  } = {},
+) {
+  const run = async ({ html, summary }: { html: string; summary?: string }) => {
+    const checkProject = await getProject(projectId);
+    if (!checkProject) return { ok: false as const, errors: ["Project not found"] };
+    if (!checkProject.schemaSnapshot.tables.length) {
+      return {
+        ok: false as const,
+        errors: ["Call commit_schema before write_app; every generated app must persist data."],
+      };
+    }
+    const errors = validateAppHtml(html, checkProject.schemaSnapshot);
+    if (errors.length) return { ok: false as const, errors };
+    try {
+      const version = await createVersion({
+        projectId,
+        runId,
+        html,
+        summary: summary ?? null,
+      });
+      options.onVersion?.(version);
+      await emit({
+        type: "version_created",
+        taskId: options.taskId,
+        versionId: version.id,
+        versionNumber: version.number,
+        bytes: version.html.length,
+        summary: version.summary,
+      });
+      return {
+        ok: true as const,
+        versionId: version.id,
+        versionNumber: version.number,
+        bytes: version.html.length,
+      };
+    } catch (error) {
+      return {
+        ok: false as const,
+        errors: [error instanceof Error ? error.message : String(error)],
+      };
+    }
+  };
+  return tool({
+    description:
+      "Submit the complete single-file HTML app. The platform parses the HTML/JS, checks for forbidden APIs and external resources, verifies the persistence API and creates a new version. If it returns errors, fix them and call write_app again.",
+    inputSchema: z.object({
+      html: z.string().min(500).max(200_000),
+      summary: z.string().max(2000).optional(),
+    }),
+    execute: async (args) =>
+      options.lock ? withProjectLock(projectId, () => run(args)) : run(args),
+  });
+}
+
 export async function executeAgentRun(
   input: ExecuteAgentRunInput,
 ): Promise<ExecuteAgentRunResult> {
@@ -451,6 +581,7 @@ export async function executeAgentRun(
             if (spec.capabilities.includes("read")) {
               workerTools.read_project_state = makeReadProjectStateTool(projectId);
               workerTools.read_artifact = makeReadArtifactTool(projectId);
+              workerTools.read_current_app = makeReadCurrentAppTool(projectId);
             }
 
             if (spec.capabilities.includes("artifact")) {
@@ -482,72 +613,14 @@ export async function executeAgentRun(
             }
 
             if (spec.capabilities.includes("schema")) {
-              workerTools.commit_schema = tool({
-                description:
-                  "Validate and apply additive schema changes. Submit the COMPLETE desired schema: all existing tables and columns unchanged, plus only additions. Use this before write_app when the schema is new or changing.",
-                inputSchema: schemaInputSchema,
-                execute: async ({ tables }) => {
-                  const result = await commitSchemaForProject(projectId, tables);
-                  if (result.ok) {
-                    await emit({
-                      type: "schema_committed",
-                      taskId,
-                      schemaRevision: result.schemaRevision,
-                      tableCount: result.schema?.tables.length ?? 0,
-                    });
-                  }
-                  return result;
-                },
-              });
+              workerTools.commit_schema = makeCommitSchemaTool(projectId, emit, { taskId });
             }
 
             if (spec.capabilities.includes("app")) {
-              workerTools.write_app = tool({
-                description:
-                  "Submit the complete single-file HTML app. The platform parses the HTML/JS, checks for forbidden APIs and external resources, verifies the persistence API and creates a new version. If it returns errors, fix them and call write_app again.",
-                inputSchema: z.object({
-                  html: z.string().min(500).max(200_000),
-                  summary: z.string().max(2000).optional(),
-                }),
-                execute: async ({ html, summary }) => {
-                  const checkProject = await getProject(projectId);
-                  if (!checkProject) return { ok: false, errors: ["Project not found"] };
-                  if (!checkProject.schemaSnapshot.tables.length) {
-                    return {
-                      ok: false,
-                      errors: ["Call commit_schema before write_app; every generated app must persist data."],
-                    };
-                  }
-                  const errors = validateAppHtml(html, checkProject.schemaSnapshot);
-                  if (errors.length) return { ok: false, errors };
-                  try {
-                    const version = await createVersion({
-                      projectId,
-                      runId,
-                      html,
-                      summary: summary ?? null,
-                    });
-                    versionTracker.value = version;
-                    await emit({
-                      type: "version_created",
-                      taskId,
-                      versionId: version.id,
-                      versionNumber: version.number,
-                      bytes: version.html.length,
-                      summary: version.summary,
-                    });
-                    return {
-                      ok: true,
-                      versionId: version.id,
-                      versionNumber: version.number,
-                      bytes: version.html.length,
-                    };
-                  } catch (error) {
-                    return {
-                      ok: false,
-                      errors: [error instanceof Error ? error.message : String(error)],
-                    };
-                  }
+              workerTools.write_app = makeWriteAppTool(projectId, runId, emit, {
+                taskId,
+                onVersion: (version) => {
+                  versionTracker.value = version;
                 },
               });
             }
@@ -689,10 +762,13 @@ export async function executeAgentRun(
       tools: {
         read_project_state: makeReadProjectStateTool(projectId),
         read_artifact: makeReadArtifactTool(projectId),
+        read_current_app: makeReadCurrentAppTool(projectId),
+        commit_schema: makeCommitSchemaTool(projectId, emit, { lock: true }),
+        write_app: makeWriteAppTool(projectId, runId, emit, { lock: true }),
         spawn_worker: spawnWorker,
       },
-      stopWhen: isStepCount(6),
-      maxOutputTokens: 6000,
+      stopWhen: isStepCount(8),
+      maxOutputTokens: 16000,
       toolCallConcurrency: 1,
       providerOptions: DEEPSEEK_PROVIDER_OPTIONS as never,
       onStepStart: (event: { steps?: readonly unknown[] }) => {
