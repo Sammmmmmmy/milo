@@ -814,7 +814,7 @@ export default function BuilderClient({
           </div>
         </section>
 
-        <section className="flex min-h-[70vh] min-w-0 flex-1 flex-col bg-white lg:min-h-0">
+        <section className="flex h-[70vh] min-h-[420px] min-w-0 shrink-0 flex-col bg-white lg:h-auto lg:min-h-0 lg:flex-1">
           <div className="flex items-center gap-1 border-b border-slate-200 px-3 py-2">
             {(
               [
