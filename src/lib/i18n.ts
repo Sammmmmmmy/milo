@@ -179,6 +179,10 @@ const zh: Record<string, string> = {
   "Molecule · dynamic Lead + worker agents · Vercel AI SDK · DeepSeek · Postgres":
     "Molecule · 动态 Lead + worker agents · Vercel AI SDK · DeepSeek · Postgres",
   "Could not publish": "发布失败",
+  "Network interrupted. The server may be restarting. Retry in a few seconds; if it was already published, reload to confirm.":
+    "网络连接中断，服务可能正在重启。请等几秒后重试；如果之前已发布成功，刷新页面即可确认。",
+  "Published, but refreshing the page failed. Reload to see the latest state.":
+    "已发布成功，但刷新状态失败；请刷新页面查看最新状态。",
   "Could not restore version": "恢复版本失败",
   "Something went wrong": "出现了问题",
 

@@ -141,6 +141,42 @@ async function consumeSse(
   if (buffer.trim()) flushBlock(buffer);
 }
 
+const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
+
+/**
+ * Fetch with retries for short network blips / Railway restarts.
+ * Retries only network-level errors and 502/503/504; normal 4xx/5xx responses are returned.
+ */
+async function fetchWithRetry(
+  input: RequestInfo | URL,
+  init?: RequestInit,
+  attempts = 4,
+): Promise<Response> {
+  let lastError: unknown;
+  for (let attempt = 0; attempt < attempts; attempt += 1) {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 20_000);
+    try {
+      const response = await fetch(input, { ...init, signal: controller.signal });
+      if ([502, 503, 504].includes(response.status) && attempt < attempts - 1) {
+        await sleep(600 * (attempt + 1));
+        continue;
+      }
+      return response;
+    } catch (error) {
+      lastError = error;
+      if (attempt < attempts - 1) await sleep(700 * (attempt + 1));
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+  throw lastError instanceof Error ? lastError : new Error("Failed to fetch");
+}
+
+function isNetworkErrorMessage(message: string): boolean {
+  return /failed to fetch|networkerror|load failed|abort|network request failed/i.test(message);
+}
+
 export default function BuilderClient({
   initialState,
   initialPrompt,
@@ -198,7 +234,7 @@ export default function BuilderClient({
   }
 
   async function refreshState(selectCurrent = false): Promise<void> {
-    const response = await fetch(`/api/projects/${projectId}`, { cache: "no-store" });
+    const response = await fetchWithRetry(`/api/projects/${projectId}`, { cache: "no-store" }, 3);
     if (!response.ok) return;
     const state = (await response.json()) as ProjectState;
     applyState(state, selectCurrent);
@@ -448,16 +484,36 @@ export default function BuilderClient({
     setBusy(true);
     setError(null);
     try {
-      const response = await fetch(`/api/projects/${projectId}/publish`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({}),
-      });
-      const payload = (await response.json()) as { error?: string };
+      const response = await fetchWithRetry(
+        `/api/projects/${projectId}/publish`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({}),
+        },
+        4,
+      );
+      const payload = (await response.json()) as { error?: string; project?: ProjectState["project"] };
       if (!response.ok) throw new Error(payload.error || t("Could not publish"));
-      await refreshState(false);
+      try {
+        await refreshState(false);
+      } catch {
+        // Publish succeeded but the follow-up state refresh was interrupted.
+        setError(t("Published, but refreshing the page failed. Reload to see the latest state."));
+      }
     } catch (err) {
-      setError(err instanceof Error ? err.message : t("Could not publish"));
+      const message = err instanceof Error ? err.message : "";
+      // The request may have succeeded server-side even if the response was lost.
+      try {
+        await refreshState(false);
+      } catch {
+        // ignore; show the original network error below
+      }
+      setError(
+        isNetworkErrorMessage(message) || !message
+          ? t("Network interrupted. The server may be restarting. Retry in a few seconds; if it was already published, reload to confirm.")
+          : message,
+      );
     } finally {
       setBusy(false);
     }
