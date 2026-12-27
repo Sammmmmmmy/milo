@@ -152,6 +152,7 @@ DeepSeek API（deepseek-v4-pro / deepseek-flash）
   | schema | commit_schema（只增校验） |
   | app | write_app（结构校验 + 建版本） |
   | data | query_app_data（只读，P1） |
+- **工作流结束节点（2026-12-27，当前）**：`EndNode` 位于最后组下方居中（y=ROW_Y+组数×CHAIN_STEP）；收尾边来自最后组全部 worker（并行汇合）或 Milo（直接回答），标签「完成/失败」；显示成败、耗时、最终版本/最终回复；失败显示运行失败；点击 End 打开 Lead 详情。并行 run 4 节点/4 边；Team Polls v8 4 节点/3 边；直接 run Milo→End。
 - **工作流并发拓扑（2026-12-27，当前）**：`WorkflowCanvas.groupWorkers` 根据 worker 事件 seq 检测重叠；并行 worker 并排居中（拓扑布局表达并发），Milo→每个 worker 都标「创建」，不再加「并行」边/徽标/计数；串行仍单列链（创建/串行）。并行审查 run 验证两 worker 并排（x=-184/184）+ 2 条「创建」边；Team Polls v8 串行 run 验证 3 节点/2 边（创建/串行）；截图 `final-workflow-parallel-zh.png`。
 - **只读并行 + reason + save_artifact（2026-12-27，当前）**：只读 worker（无 app/schema）不拿项目锁，可在同一 step 并发；writer 仍走锁；`spawn_worker.reason` 显示；`save_artifact` 加入 Milo 白名单；时间线给并发 worker 标 `并行`，按 spawn 顺序匹配 worker_started。真实并行审查 run：两个 worker 11.12s 同时开始、33.48s / 39.23s 分别结束；Milo 直接 save_artifact 验证；工作流画布已支持并行分组（见「工作流并发拓扑」）。
 - **工具白名单单一来源**：`src/lib/agent/tool-registry.ts` 定义 `TOOL_REGISTRY`（capability/label/description）、`CAPABILITY_TOOLS`（从 registry 派生）、`LEAD_TOOL_NAMES`（8 个，含 `save_artifact` / `query_app_data`）；worker 工具工厂 map 由 TypeScript 保证每个 worker 工具都有实现；worker prompt 的 requiredTools、Lead prompt 工具清单、`tool-labels` 均由 registry 派生；`pnpm test:allowlist` 断言白名单。

@@ -31,6 +31,7 @@ const NODE_WIDTH = 320;
 const ROW_Y = 280;
 const CHAIN_STEP = 320;
 const COL_GAP = 48;
+const END_WIDTH = 260;
 
 function asString(value: unknown): string {
   return typeof value === "string" ? value : "";
@@ -200,6 +201,64 @@ function LeadNode({ data, selected }: NodeProps) {
   );
 }
 
+function EndNode({ data, selected }: NodeProps) {
+  const { t } = useLanguage();
+  const run = data.run as WorkflowRun;
+  const finalReply = asString(data.finalReply);
+  const versionNumber = typeof run.version?.number === "number" ? run.version.number : null;
+  const running = run.status === "running";
+  const failed = run.status === "failed";
+  const duration = durationSeconds(run.startedAt, run.finishedAt);
+  const tone = failed
+    ? "bg-red-50 text-red-600"
+    : running
+      ? "bg-amber-50 text-amber-600"
+      : "bg-emerald-50 text-emerald-600";
+  const subtitle = failed
+    ? t("Run failed")
+    : running
+      ? t("Waiting for Milo to finish…")
+      : versionNumber != null
+        ? t("Final version v{n}", { n: versionNumber })
+        : finalReply
+          ? t("Final reply")
+          : t("Done");
+
+  return (
+    <div
+      className={`w-full rounded-2xl border-2 bg-white p-3.5 shadow-md transition ${
+        selected ? "border-indigo-400 ring-2 ring-indigo-200" : "border-slate-200"
+      }`}
+    >
+      <Handle
+        type="target"
+        position={Position.Top}
+        id="in"
+        style={{ width: 9, height: 9, background: "#6366f1", border: "2px solid #fff" }}
+      />
+      <div className="flex items-center gap-2.5">
+        <div
+          className={`grid h-8 w-8 shrink-0 place-items-center rounded-xl text-[13px] font-black ${tone}`}
+        >
+          {failed ? "×" : running ? "…" : "✓"}
+        </div>
+        <div className="min-w-0 flex-1">
+          <div className="flex items-center gap-1.5">
+            <span className="text-[13px] font-bold text-slate-900">{t("End")}</span>
+            <StatusPill status={run.status} />
+            {duration != null ? (
+              <span className="ml-auto shrink-0 text-[9px] text-slate-400">
+                {formatDuration(duration)}
+              </span>
+            ) : null}
+          </div>
+          <div className="mt-1 truncate text-[10px] text-slate-500">{subtitle}</div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
 function WorkerNode({ data, selected }: NodeProps) {
   const { t } = useLanguage();
   const task = data.task as AgentTask;
@@ -308,6 +367,7 @@ function WorkerNode({ data, selected }: NodeProps) {
 const nodeTypes = {
   lead: LeadNode,
   worker: WorkerNode,
+  end: EndNode,
 } as NodeTypes;
 
 export default function WorkflowCanvas({ projectId }: { projectId: string }) {
@@ -448,6 +508,22 @@ export default function WorkflowCanvas({ projectId }: { projectId: string }) {
       for (const task of group.tasks) groupByTask.set(task.id, group);
     }
 
+    const finalReplyEvent = [...runEvents]
+      .reverse()
+      .find((event) => event.type === "assistant_message");
+    const finalReply = finalReplyEvent ? asString(finalReplyEvent.payload.content) : "";
+    const endId = `end-${run.id}`;
+    const endNode: Node = {
+      id: endId,
+      type: "end",
+      position: {
+        x: (NODE_WIDTH - END_WIDTH) / 2,
+        y: ROW_Y + groups.length * CHAIN_STEP,
+      },
+      data: { run, finalReply },
+      style: { width: END_WIDTH },
+    };
+
     const workerNodes: Node[] = [];
     groups.forEach((group, groupIndex) => {
       const count = group.tasks.length;
@@ -485,6 +561,7 @@ export default function WorkflowCanvas({ projectId }: { projectId: string }) {
         style: { width: NODE_WIDTH },
       },
       ...workerNodes,
+      endNode,
     ];
 
     const nextEdges: Edge[] = [];
@@ -525,6 +602,36 @@ export default function WorkflowCanvas({ projectId }: { projectId: string }) {
       }
     });
 
+    const endLabel = run.status === "failed" ? t("Failed") : t("Done");
+    const lastGroup = groups[groups.length - 1];
+    const endSources =
+      lastGroup && lastGroup.tasks.length
+        ? lastGroup.tasks.map((task) => ({ id: `worker-${task.id}` }))
+        : [{ id: leadId }];
+    for (const source of endSources) {
+      nextEdges.push({
+        id: `edge-${run.id}-${source.id}-end`,
+        source: source.id,
+        target: endId,
+        sourceHandle: "out",
+        targetHandle: "in",
+        type: "smoothstep",
+        animated: run.status === "running",
+        style: { stroke: "#a5b4fc", strokeWidth: 1.5 },
+        markerEnd: {
+          type: MarkerType.ArrowClosed,
+          color: "#818cf8",
+          width: 14,
+          height: 14,
+        },
+        label: endLabel,
+        labelStyle: { fill: "#6366f1", fontSize: 9, fontWeight: 600 },
+        labelBgStyle: { fill: "#eef2ff", stroke: "#c7d2fe", strokeWidth: 1 },
+        labelBgPadding: [4, 2] as [number, number],
+        labelBgBorderRadius: 4,
+      });
+    }
+
     setNodes((previous) => {
       const previousById = new Map(previous.map((node) => [node.id, node]));
       return nextNodes.map((node) => {
@@ -548,7 +655,8 @@ export default function WorkflowCanvas({ projectId }: { projectId: string }) {
   const inspectedLead =
     inspectedNodeId !== null &&
     selectedRun !== null &&
-    inspectedNodeId === `lead-${selectedRun.id}`;
+    (inspectedNodeId === `lead-${selectedRun.id}` ||
+      inspectedNodeId === `end-${selectedRun.id}`);
   const inspectedWorkerEvents = inspectedWorker ? events : [];
   const inspectedWorkerTools = inspectedWorker
     ? taskTools(inspectedWorker.id, inspectedWorkerEvents)
