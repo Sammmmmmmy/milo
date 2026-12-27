@@ -1,0 +1,12 @@
+import puppeteer from 'puppeteer-core';
+const pid=process.env.PID;
+const browser=await puppeteer.launch({executablePath:'/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',headless:true,args:['--no-sandbox','--disable-setuid-sandbox']});
+const page=await browser.newPage();
+await page.setViewport({width:1280,height:1200,deviceScaleFactor:2});
+await page.goto(`https://milo-production-953e7645.up.railway.app/p/${pid}`,{waitUntil:'networkidle0',timeout:60000});
+await page.waitForSelector('iframe',{timeout:30000});
+await new Promise(r=>setTimeout(r,2000));
+const f=page.frames().find(f=>f!==page.mainFrame());
+const stars=await f.evaluate(()=>Array.from(document.querySelectorAll('.film-card')).slice(-1)[0]?.querySelectorAll('button').length ?? 0);
+console.log('buttons in last card:', await f.evaluate(()=>Array.from(document.querySelectorAll('.film-card')).slice(-1)[0]?.querySelectorAll('button') ? Array.from(document.querySelectorAll('.film-card')).slice(-1)[0].querySelectorAll('button').length : 0));
+console.log('star buttons:', await f.evaluate(()=>Array.from(document.querySelectorAll('.film-card')).slice(-1)[0]?.querySelectorAll('button').length ? Array.from(Array.from(document.querySelectorAll('.film-card')).slice(-1)[0].querySelectorAll('button')).map(b=>({t:(b.textContent||'').trim(),aria:b.getAttribute('aria-label'),title:b.title,cls:b.className})) : []));
