@@ -4,7 +4,7 @@
 
 > **品牌命名**：产品名已定为 **Milo**（曾用工作名 Molecule）；为兼容已生成应用，注入 SDK 的标识符保留 `window.Molecule.db` / `window.Molecule.visitorId`。
 
-**Status**: 已部署 Railway + Neon：https://milo-production-953e7645.up.railway.app/ ；本地预览：`http://localhost:3000`。验收示例：[私人电影节 2026](https://milo-production-953e7645.up.railway.app/p/prj_6cac7154-2de5-476b-85e1-6aba2874b783)、[React 2048](https://milo-production-953e7645.up.railway.app/p/prj_fb2f2bda-4713-43e9-b09d-817ecef7780e)。架构已升级为 **C 方案**：Milo 主对话 + 受限专家 worker；**运行级工作区 + 文件工具（list/read/search/write/edit/delete）→ `check_app` → `commit_version`**；真实 Vite + React 多文件源码（`app/` 直接作为 Vite 根）+ 自动生成的 `app/src/api/` 接口层；公开发布仍由用户在 UI 点击。部署方式见 [Deploy](#deploy)。
+**Status**: 已部署 Railway + Neon：https://milo-production-953e7645.up.railway.app/ ；本地预览：`http://localhost:3000`。验收示例：[私人电影节 2026](https://milo-production-953e7645.up.railway.app/p/prj_6cac7154-2de5-476b-85e1-6aba2874b783)、[React 2048](https://milo-production-953e7645.up.railway.app/p/prj_bb47c456-cc7e-4eb4-a111-5db0142fab8c)。架构已升级为 **C 方案**：Milo 主对话 + 受限专家 worker；**运行级工作区 + 文件工具（list/read/search/write/edit/delete）→ `check_app` → `commit_version`**；真实 Vite + React 多文件源码（`app/` 直接作为 Vite 根）+ 自动生成的 `app/src/api/` 接口层；公开发布仍由用户在 UI 点击。部署方式见 [Deploy](#deploy)。
 
 ![Milo home: minimal Next.js-style landing](spikes/screenshots/final-home-milo-zh.png)
 
@@ -276,7 +276,7 @@ docs/                            技术方案与 Agent 架构
 - **schema 只增不改**：最多 4 张表、每表 8 列；只支持简单类型与无 FK；不能 drop/rename/改类型。
 - **回滚只回代码**：不恢复 schema 和数据；提示用户重新发布当前版本。
 - **图片仅作为对话上下文**：每消息最多 4 张，单张 data URL ≤ 2.5MB、总量 ≤ 6MB；浏览器会压缩大图；支持 PNG/JPG/WebP/GIF，不支持 SVG；图片存 Postgres `messages.images`，不会进入生成应用的 assets，也不提供 AI 生图或图片素材库。含图对话会切换视觉模型，成本和输出质量与 `deepseek-v4-pro` 不同。
-- **检验边界 / 无 shell**：`check_app`/`commit_version` 做确定性校验 + esbuild 构建 + jsdom 冒烟（挂载、方向键、安全按钮、mock SDK、运行时错误）；不是真实浏览器 E2E，不连真实数据库、不检查视觉/所有交互，也不做 AI 审查或自动修复（模型在本次运行内根据错误修复后重试）；不开放任意 shell。
+- **检验边界 / 无 shell**：`check_app`/`commit_version` 做确定性校验 + esbuild 构建 + jsdom 冒烟（挂载、方向键、安全按钮、mock SDK、运行时错误）；不是真实浏览器 E2E，不连真实数据库、不检查视觉/业务逻辑/所有交互，也不做 AI 审查或自动修复。重建 2048 的 v1 通过冒烟但仍有最高分持久化/并发 bug（v2–v4 修复），因此冒烟能拦运行时崩溃，但不能保证业务逻辑一次零错误；不开放任意 shell。
 - **单实例/串行**：每个项目用进程内锁串行化 worker；单机演示足够；多实例部署需要换成 DB advisory lock。
 - **写锁与多标签页**：同一项目同时发起多个 run 的行为未做互斥；P0 假定单用户。
 - **成本**：用量记录在 `agent_runs.usage` / `agent_tasks.usage`；未做成本上限/配额 UI；一次生成约 60k tokens，一次编辑约 30k tokens（观测值）。

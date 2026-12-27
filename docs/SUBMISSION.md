@@ -2,7 +2,7 @@
 
 > **在线 Demo**：https://milo-production-953e7645.up.railway.app/  
 > **验收示例·私人电影节（已发布）**：https://milo-production-953e7645.up.railway.app/p/prj_6cac7154-2de5-476b-85e1-6aba2874b783  
-> **React 2048 示例（已发布）**：https://milo-production-953e7645.up.railway.app/p/prj_fb2f2bda-4713-43e9-b09d-817ecef7780e  
+> **React 2048 示例（已发布）**：https://milo-production-953e7645.up.railway.app/p/prj_bb47c456-cc7e-4eb4-a111-5db0142fab8c  
 > **GitHub（public）**：https://github.com/Sammmmmmmy/milo  
 > 日期：2026-12-27
 
@@ -54,7 +54,7 @@ Milo 是一个用自然语言生成 Web 应用的 Multi-Agent 产品。生成物
 
 - **私人电影节 2026**：https://milo-production-953e7645.up.railway.app/p/prj_6cac7154-2de5-476b-85e1-6aba2874b783  
   （React + Vite 多文件；添加影片、标记已看、评分、类型筛选、自定义删除确认、刷新后保留）
-- **React 2048**：https://milo-production-953e7645.up.railway.app/p/prj_fb2f2bda-4713-43e9-b09d-817ecef7780e  
+- **React 2048**：https://milo-production-953e7645.up.railway.app/p/prj_bb47c456-cc7e-4eb4-a111-5db0142fab8c  
   （React + Vite 多文件；方向键/屏幕按钮、合并计分、重新开始、最高分持久化、游戏结束提示）
 
 线上另有一些历史项目（旧单文件版本）；建议新建项目或直接体验上面两个示例。
@@ -260,7 +260,7 @@ generated-project/
 - **工作区在进程内存**：单实例 Railway；服务重启会丢失未提交改动；运行结束未提交改动丢弃；暂不支持跨 run 的未提交草稿。
 - **无 shell / 任意依赖**：只支持 React / react-dom 与本地模块；不支持其他 npm 包、Tailwind、外部资源、自定义 Node 后端；服务端是平台注册式 App API + Data API；项目内 `src/api/` 是接口层，不是独立服务。
 - **旧 HTML 项目**：可查看/回滚/发布；编辑需在 workspace 重建为 React 项目；不能直接改旧 HTML。
-- **自动检验的边界**：有 jsdom 冒烟检验（挂载 + 方向键 + 安全按钮 + mock SDK + 运行时错误捕获），但没有真实浏览器 E2E/CI；不连真实数据库、不检查布局/视觉/所有交互路径，也不做 AI 代码审查或自动修复；`pnpm lint` 有既有错误；尚无重试/取消/流式输出。
+- **自动检验的边界**：有 jsdom 冒烟检验（挂载 + 方向键 + 安全按钮 + mock SDK + 运行时错误捕获），但没有真实浏览器 E2E/CI；不连真实数据库、不检查布局/视觉/业务逻辑/所有交互路径，也不做 AI 代码审查或自动修复。重建 2048 的 v1 就通过了冒烟，但仍有最高分持久化/并发逻辑 bug（v2–v4 才修好）；因此自动检验能拦运行时崩溃，不能保证业务逻辑一次零错误。`pnpm lint` 有既有错误；尚无重试/取消/流式输出。
 - **无多用户 / 权限 / 限流 / 成本上限**：任何获取构建台地址的用户均可触发模型调用和修改项目。
 - **Agent 路由依赖模型判断**：直接执行 vs 委派由 prompt 决策表与模型判断；worker 数量/拆分不完全确定；“意图不明确先澄清”未强制。
 - **并发与拓扑**：只读可并行；writer 串行，无并行写/乐观锁/冲突回滚；工作流是执行拓扑，非严格创建父子图；实时并行组变化时已有节点可能不重新居中。
@@ -273,12 +273,17 @@ generated-project/
 ## 5. 关键验证
 
 - **工程**：`pnpm build`、`tsc --noEmit`、`pnpm test:allowlist` 通过（Milo 15、worker 14；read=6、read+app=11、全能力=14；worker 无 `spawn_worker`）。
-- **2048（最新部署后线上新写，app 根布局）**：在部署完成后新建「2048 · 线上验收」，`app/` 下 14 个真实文件（`app/src/api/` 4 个 + App/游戏/组件/样式等），无 `frontend/`、无 `server/`；数据访问 import `list_best_score/create_best_score/update_best_score`（来自 `./api/request.js`）。v1 由 worker 生成；实测发现方向键崩溃（`game.js` 里用 4×4 的 `boardsEqual` 比较单行数组），由线上 Milo 直接 `read_file → edit_file → check_app → commit_version` 修复为逐元素比较（v2）；实测得分 64 → 刷新后最高分 64；API 实际走 `GET/POST/PATCH /api/apps/:id/api/best_score`；重复测试行已清理，保留 1 行最高分；公开页可玩。
-- **2048 直接编辑**：Milo 用 `read_file → edit_file → check_app → commit_version` 修复最高分持久化（`list_best_score({ order: "score:desc", limit: 1 })`、`create_best_score` 返回单行对象、之后只 `update_best_score` 同一行）；旧项目上的标题/标签编辑、v1↔v2 回滚与手动发布也保留验证记录。
+- **2048 重建验收（自动检验上线后，app 根布局）**：在最新部署后线上新建「2048 · 自动检验验收」，`app/` 下 16 个真实文件，无 `frontend/`/`server/`；v1 由 worker 生成并**通过 check_app 的构建 + 运行时冒烟**（无方向键崩溃），随后实测发现最高分持久化问题并在线修复到 v4：
+  - v2：加载从 `created_at:asc` 改为 `score:desc`，最高分不再取旧行；row id 改 ref + 串行写，避免重复 create；
+  - v3：`performMove` 改用 ref 保存最新 `board/score/bestScore/gameOver`，解决快速连按读到闭包旧值（内存 536 / 数据库 276）；
+  - v4：把“每次新最高分都排队 PATCH”改为 `queuedBestRef + writingRef + flushBest` 的合并最新值写循环，解决快速连按 70 次时队列积压、刷新回退（776 → 456）。
+  - **最终 v4 实测**：快速连按 70 次后最高分 536 → 刷新后仍为 536；`best_score` 仅 1 行；实际请求 `GET + PATCH /api/apps/:id/api/best_score`；无运行时报错；代码树 `app → src → api`，无项目名根节点；导出 zip 含 16 个文件；v4 已发布。
+  - **教训**：自动冒烟只拦截运行时异常，不验证持久化/并发业务逻辑；v1 虽然通过冒烟，仍需要实测/修复，因此不能承诺“业务逻辑一次零错误”。
+- **2048 直接编辑**：重建验收中 v2–v4 均由线上 Milo 直接 `read_file/edit_file → check_app（含冒烟）→ commit_version` 完成；旧项目上的标题/标签编辑、v1↔v2 回滚与手动发布也保留验证记录。
 - **私人电影节 2026（最新部署后线上新写，app 根布局）**：`app/` 下 14 个真实文件（App、FilmCard、FilmForm、GenreFilter、ConfirmDialog、CSS 等 + `app/src/api/` 4 个）；无 `frontend/`/`server/`；初始《花样年华》（已看 5★）、《星际穿越》（未看）；import `list_films/create_films/update_films/delete_films`；实测 2 部、已看/均分/类型筛选、添加影片、评级、自定义删除确认弹窗与刷新保留（更早的 B 布局版本完成添加/删除流程验证）；测试数据已清理。
 - **平台问题修复**：表单在 sandbox iframe 中因缺 `allow-forms` 被拦截；已为 AppFrame 增加 `allow-forms`，CSP 仍为 `form-action 'none'`；修复后电影节表单添加正常。
-- **代码面板 / 项目内 API 层**：新 2048 文件树**顶层直接是 `app/`**（无项目名根节点），`app` → `src` → `api`（`api.md`/`openapi.json`/`request.js`/`schema.json`）、`components`、`App.jsx`、`game.js`、`styles.css`；`app` 下 `index.html`/`package.json`/`vite.config.js`；没有 `frontend/`、`server/`、没有“平台托管”标签；`request.js` 显示 `list_best_score()` 等函数；`api.md` 按 `Method / Path / Request function / Underlying SDK` 列出注册路由；「导出项目」生成完整项目 zip（如 `2048-线上验收-v2.zip`）。旧根布局项目仍显示 `src/` + `server/`。
-- **自动运行时冒烟检验**：对线上 2048 v1 的构建产物运行 smoke，稳定复现 `Runtime smoke test failed during keyboard interactions: TypeError: Cannot read properties of undefined (reading '0')`（与真实崩溃一致）；修复后的 v2 通过（1 个安全按钮）；电影节 v1 通过（8 个安全按钮）；`validateAndBuildProject` 集成验证 v1 失败、v2 通过；本地 `check_app → commit_version` 实际执行并通过（版本 v2）；线上部署后 `check_app → commit_version` 实际执行并通过（2048 v3，14 文件；v3 已发布）。冒烟错误会阻止提交，需在本次运行内修复后重试。
+- **代码面板 / 项目内 API 层**：重建 2048 文件树**顶层直接是 `app/`**（无项目名根节点），`app` → `src` → `api`（`api.md`/`openapi.json`/`request.js`/`schema.json`）、`components`、`App.jsx`、`gameLogic.js`、`styles.css`；`app` 下 `index.html`/`package.json`/`vite.config.js`；没有 `frontend/`、`server/`、没有“平台托管”标签；`request.js` 显示 `list_best_score()` 等函数；`api.md` 按 `Method / Path / Request function / Underlying SDK` 列出注册路由；「导出项目」生成完整项目 zip（16 个文件）；旧根布局项目仍显示 `src/` + `server/`。
+- **自动运行时冒烟检验**：对旧 2048 v1 的构建产物运行 smoke，稳定复现 `Runtime smoke test failed during keyboard interactions: TypeError: Cannot read properties of undefined (reading '0')`（与真实崩溃一致）；修复后的 v2 通过（1 个安全按钮）；电影节 v1 通过（8 个安全按钮）；`validateAndBuildProject` 集成验证 v1 失败、v2 通过；本地/线上 `check_app → commit_version` 实际执行并通过（重建 2048 v1–v4，16 文件；v4 已发布）。冒烟错误会阻止提交，需在本次运行内修复后重试。
 - **App API 实测**：本地/线上 `GET /api/apps/:id/api/<table>`、`/count`、`/:id`，`POST`、`PATCH`、`DELETE`、`POST /:id/increment` 全部通过；404/未知端点返回结构化错误；新 2048 最高分经 `list_best_score/create_best_score/update_best_score` 持久化（线上 64 刷新保留）；电影节通过 `list_films/create_films/update_films/delete_films` 读写；`src/api/request.js` 每个 API 一个扁平函数。
 - **版本/回滚**：旧项目 v1 ↔ v2 回滚正常；新项目版本、代码/接口层与 schema 随版本回退、数据不回滚；公开版本保持不变直到手动发布。
 - **兼容性**：旧根布局 React 项目（`src/` + `server/`）与 `app/frontend` 项目保持可构建、可提交；旧单文件项目仍可预览；旧版本 `files = null` 走虚拟视图；新项目走 `app/` + `app/src/api/`。
@@ -312,7 +317,7 @@ generated-project/
 
 - **在线 Demo**：https://milo-production-953e7645.up.railway.app/
 - **验收示例·私人电影节 2026（已发布）**：https://milo-production-953e7645.up.railway.app/p/prj_6cac7154-2de5-476b-85e1-6aba2874b783
-- **React 2048 示例（已发布）**：https://milo-production-953e7645.up.railway.app/p/prj_fb2f2bda-4713-43e9-b09d-817ecef7780e
+- **React 2048 示例（已发布）**：https://milo-production-953e7645.up.railway.app/p/prj_bb47c456-cc7e-4eb4-a111-5db0142fab8c
 - **GitHub 源码（public）**：https://github.com/Sammmmmmmy/milo
 - **简要说明文档（附件）**：`Milo-Atoms-Demo-Submission-Sam.pdf` / `.docx`
 - **健康检查**：https://milo-production-953e7645.up.railway.app/api/health
