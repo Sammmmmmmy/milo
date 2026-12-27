@@ -4,7 +4,7 @@
 
 > **品牌命名**：产品名已定为 **Milo**（曾用工作名 Molecule）；为兼容已生成应用，注入 SDK 的标识符保留 `window.Molecule.db` / `window.Molecule.visitorId`。
 
-**Status**: 已部署 Railway + Neon：https://milo-production-953e7645.up.railway.app/ ；本地预览：`http://localhost:3000`。验收示例：[私人电影节 2026](https://milo-production-953e7645.up.railway.app/p/prj_cb47c048-835b-49ff-8b16-037ef3ea28ac)、[React 2048](https://milo-production-953e7645.up.railway.app/p/prj_12a45be7-7139-4bfe-acbc-e0dc055fe14b)。架构已升级为 **C 方案**：Milo 主对话 + 受限专家 worker；**运行级工作区 + 文件工具（list/read/search/write/edit/delete）→ `check_app` → `commit_version`**；真实 Vite + React 多文件源码（`app/frontend/`）+ 自动生成的 `src/api/` 接口层；公开发布仍由用户在 UI 点击。部署方式见 [Deploy](#deploy)。
+**Status**: 已部署 Railway + Neon：https://milo-production-953e7645.up.railway.app/ ；本地预览：`http://localhost:3000`。验收示例：[私人电影节 2026](https://milo-production-953e7645.up.railway.app/p/prj_6cac7154-2de5-476b-85e1-6aba2874b783)、[React 2048](https://milo-production-953e7645.up.railway.app/p/prj_fb2f2bda-4713-43e9-b09d-817ecef7780e)。架构已升级为 **C 方案**：Milo 主对话 + 受限专家 worker；**运行级工作区 + 文件工具（list/read/search/write/edit/delete）→ `check_app` → `commit_version`**；真实 Vite + React 多文件源码（`app/` 直接作为 Vite 根）+ 自动生成的 `app/src/api/` 接口层；公开发布仍由用户在 UI 点击。部署方式见 [Deploy](#deploy)。
 
 ![Milo home: minimal Next.js-style landing](spikes/screenshots/final-home-milo-zh.png)
 
@@ -41,7 +41,7 @@
 - **C 工具集（15 / 14）**：Milo：`read_project_state / read_artifact / read_current_app / list_files / read_file / search_files / write_file / edit_file / delete_file / check_app / commit_version / save_artifact / commit_schema / query_app_data / spawn_worker`；worker 按 capabilities 派生（read 6 / artifact 1 / schema 1 / app 5 / data 1 = 14），永不含 `spawn_worker`。`pnpm test:allowlist` 断言 Milo 15、worker 14、read=6、read+app=11、全能力=14。
 - **工作区 + 显式版本**：运行从当前版本初始化 staging workspace；`write_file` 新建/完整重写，`edit_file` 用 SEARCH/REPLACE（`old_string` 必须唯一匹配），`delete_file` 删除；`check_app` 校验 + esbuild 试构建；`commit_version` 收尾成不可变版本；默认不公开，公开发布仍由用户在 UI 点击「发布」。运行结束未提交改动丢弃。
 - **注册式 App API + 扁平 request 函数**：在原有 `POST /api/apps/:id/data`（Data API）之上，按 schema 注册 REST 路由（`GET/POST/PATCH/DELETE /api/apps/:id/api/<table>...`）；每个 API 对应一个生成在 `src/lib/api.js` 的 request 函数（如 `list_films(options?) → window.Molecule.api.films.list(options)`）；handler 复用 `queryAppData`；`server/api.md`、`openapi.json`、`schema.json` 与 `src/lib/api.js` 全部由同一注册表生成；`src/lib/api.js` 只读、随版本保存/回滚。
-- **项目内 `src/api/` 接口层（B 布局）**：新项目为 `app/frontend/` + `src/api/`（`request.js` + `api.md` + `openapi.json` + `schema.json`），不再有独立 `server/`；`commit_version` 自动生成、只读、随版本回滚；代码面板按实际文件展示，不加平台标签；真实后端仍由平台注册式 App API + Data API 承载。旧根布局项目（`src/` + `server/`）保持兼容。
+- **项目内 `src/api/` 接口层（app 根布局）**：新项目为 `app/` 直接作为 Vite 根 + `app/src/api/`（`request.js` + `api.md` + `openapi.json` + `schema.json`），不再有 `frontend/` 或 `server/`；`commit_version` 自动生成、只读、随版本回滚；代码面板直接从 `app/` 展示、不显示项目名根节点、不加平台标签；真实后端仍由平台注册式 App API + Data API 承载。旧 `app/frontend` 与根布局项目保持兼容。
 - **真实数据持久化**：每个应用拥有独立 Postgres schema（`app_<projectId>`）；生成应用通过 `window.Molecule.db` 读写自己的数据。
 - **版本历史 / 回滚 / 公开链接**：`commit_version` 创建版本（files + html + `src/api/` 接口层）；回滚只回代码与接口层；`/p/<projectId>` 匿名访问，与构建台共享数据；发布在 UI 手动操作。
 - **无登录**：没有账号系统；右上角/首页没有登录入口。
@@ -63,7 +63,7 @@
 - **对话图片上传（多模态）**：构建台输入框左下角「图片」按钮，支持选择、粘贴、拖拽 PNG/JPG/WebP/GIF，最多 4 张；大图会先在浏览器压缩到最长边 1600px 的 JPEG。图片随消息存进 `messages.images`、显示在对话里；含图对话自动切换到 `deepseek-v4-flash-vision-exp`，Milo 和 worker 都能看图；后续纯文字追问仍可引用最近的图片。图片是对话输入，不会成为应用的独立素材，也不是 AI 生图/素材库功能。
 - **中英文切换**：首页/构建台右上角可切换 `中文` / `EN`；通过 cookie 记忆，优先跟随浏览器 `Accept-Language`，服务端初始渲染不闪烁。界面、执行过程、版本区、Data 区均已翻译；新生成的应用文案与 Milo 回复跟随当前语言（旧应用内容不会自动翻译）。
 - **动态工作流（构建台「工作流」Tab + 无限画布）**：构建台右侧标签栏新增「工作流」，点开是 React Flow 无限画布：**Milo 节点 + 运行时生成的 worker 任务节点**。画布按真实并发分组：只读 worker 重叠执行时**并排放在同一层**（拓扑本身表达并行），Milo→每个 worker 边都标「创建」；串行 run 仍是 Milo → worker 单列链，第一条边「创建」、后续边「串行」。工具条/Lead 节点只显示 worker 数量，不额外写「并行」文字；聊天时间线因为纵向堆叠，仍保留 `并行` 小标签。**结束节点**：最后组的 worker（并行时全部汇合）或直接回答时的 Milo 连到「结束」；结束卡显示成败、耗时、最终版本/最终回复；失败显示「运行失败」；点击结束卡也能打开 Lead 详情。支持拖拽/平移/缩放/小地图/缩放控制；点击节点打开详情面板（objective、tools、summary、artifact、最终回复）。工具栏可切换 run、**自动跟随始终选中最新 run**（包括 0 worker 的直接编辑/问答，显示 Milo → 结束）、2s 轮询实时刷新。数据来自 `agent_runs` / `agent_tasks` / `agent_events` / `artifacts`，不改变 Agent 运行时。
-- **Code 视图（VS Code 风格文件树）**：整个项目只有一个根节点（项目名），内部嵌套 `src/`、`src/components/`、`server/` 与根文件；文件夹可逐级展开/折叠；文件标签、行号、语法高亮（highlight.js）、复制/下载/下载构建产物；底部「导出项目」打包下载当前版本源码 + `server/` 契约（zip）。文件树按实际项目内容展示，不再给 `server/` 加标签；`server/` 内的文件由平台生成。不再从 HTML 拆 CSS/JS。旧单文件版本仍显示“单文件应用 · 虚拟视图”。
+- **Code 视图（VS Code 风格文件树）**：**顶层直接展示 `app/`**，不再显示项目名根节点；内部嵌套 `src/`（`api/`、`components/` 等）与根文件；文件夹可逐级展开/折叠；文件标签、行号、语法高亮（highlight.js）、复制/下载/下载构建产物；底部「导出项目」打包下载完整项目 zip；不再从 HTML 拆 CSS/JS。旧 `app/frontend` 与根布局项目仍按各自实际内容展示；旧单文件版本显示“单文件应用 · 虚拟视图”。
 
 ---
 
