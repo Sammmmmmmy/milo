@@ -34,7 +34,7 @@ export function buildServerContractFiles(input: {
   const wrapperPath = apiWrapperPath(layout);
   const contractDir = apiContractDir(layout);
   const contractPaths = contractFilePaths(layout);
-  const isAppLayout = layout === "app";
+  const isAppLayout = layout === "app" || layout === "app-frontend";
   const schema = project.schemaSnapshot;
   const projectId = project.id;
   const routes = buildAppApiRoutes(project);
@@ -280,7 +280,7 @@ export function buildServerContractFiles(input: {
 > **Platform-managed backend, project-local interface layer.** The server runtime is
 > hosted by the Milo platform; the REST routes below are registered from this app's
 > schema and wrap the existing Data API. ${isAppLayout
-    ? `This folder (\`app/frontend/src/api\`) contains the generated interface layer: request functions plus contract docs. There is no standalone server/ folder in the project.`
+    ? `This folder (\`${frontend}src/api\`) contains the generated interface layer: request functions plus contract docs. There is no standalone server/ or frontend/ layer in the project.`
     : `\`server/\` is the contract and interface reference for those routes.`}
 
 ## Two layers
@@ -350,14 +350,14 @@ React component
   → result back to React
 \`\`\`
 
-## Project files (${isAppLayout ? "app/frontend" : "legacy root layout"})
+## Project files (${isAppLayout ? `${frontend}src` : "legacy root layout"})
 
-${isAppLayout ? `- \`app/frontend/src/api/request.js\` — generated flat request functions (one per API route; read-only)
-- \`app/frontend/src/api/api.md\` — this reference
-- \`app/frontend/src/api/openapi.json\` — OpenAPI 3.1 for the registered routes
-- \`app/frontend/src/api/schema.json\` — data model + registered route table
-- \`app/frontend/src/\` — React source (components, pages, styles)
-- No standalone \`server/\` folder; the backend is platform-managed.` : `- \`src/lib/api.js\` — generated flat request functions (one per API route; read-only)
+${isAppLayout ? `- \`${frontend}src/api/request.js\` — generated flat request functions (one per API route; read-only)
+- \`${frontend}src/api/api.md\` — this reference
+- \`${frontend}src/api/openapi.json\` — OpenAPI 3.1 for the registered routes
+- \`${frontend}src/api/schema.json\` — data model + registered route table
+- \`${frontend}src/\` — React source (components, pages, styles)
+- No standalone \`server/\` or \`frontend/\` layer; the backend is platform-managed.` : `- \`src/lib/api.js\` — generated flat request functions (one per API route; read-only)
 - \`server/\` — this contract folder
 - The backend is platform-managed.`}
 
