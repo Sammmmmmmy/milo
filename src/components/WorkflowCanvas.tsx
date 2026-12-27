@@ -432,11 +432,10 @@ export default function WorkflowCanvas({ projectId }: { projectId: string }) {
     };
   }, [projectId]);
 
-  const autoRun =
-    runs.find((run) => run.status === "running") ??
-    runs.find((run) => run.tasks.length > 0) ??
-    runs[0] ??
-    null;
+  // Auto-follow always tracks the latest run, including direct edits / Q&A
+  // that create zero workers (Milo -> End). Earlier versions preferred the
+  // latest run with tasks, which silently skipped newer direct runs.
+  const autoRun = runs[0] ?? null;
   const selectedRun =
     (pinnedRunId ? runs.find((run) => run.id === pinnedRunId) : null) ?? autoRun;
   const selectedIndex = selectedRun

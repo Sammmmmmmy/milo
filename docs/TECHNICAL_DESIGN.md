@@ -152,6 +152,7 @@ DeepSeek API（deepseek-v4-pro / deepseek-flash）
   | schema | commit_schema（只增校验） |
   | app | write_app（结构校验 + 建版本） |
   | data | query_app_data（只读，P1） |
+- **自动跟随修复（2026-12-27，当前）**：`autoRun` 从“运行中 → 有 worker → runs[0]”改为 `runs[0]`，保证最新 0-worker 直接编辑/问答不被跳过；实测数据问答后自动跟随显示 Milo → 结束（3.7s，最终回复）；手动 pinned run 仍可回看旧 run。
 - **工作流结束节点（2026-12-27，当前）**：`EndNode` 位于最后组下方居中（y=ROW_Y+组数×CHAIN_STEP）；收尾边来自最后组全部 worker（并行汇合）或 Milo（直接回答），标签「完成/失败」；显示成败、耗时、最终版本/最终回复；失败显示运行失败；点击 End 打开 Lead 详情。并行 run 4 节点/4 边；Team Polls v8 4 节点/3 边；直接 run Milo→End。
 - **工作流并发拓扑（2026-12-27，当前）**：`WorkflowCanvas.groupWorkers` 根据 worker 事件 seq 检测重叠；并行 worker 并排居中（拓扑布局表达并发），Milo→每个 worker 都标「创建」，不再加「并行」边/徽标/计数；串行仍单列链（创建/串行）。并行审查 run 验证两 worker 并排（x=-184/184）+ 2 条「创建」边；Team Polls v8 串行 run 验证 3 节点/2 边（创建/串行）；截图 `final-workflow-parallel-zh.png`。
 - **只读并行 + reason + save_artifact（2026-12-27，当前）**：只读 worker（无 app/schema）不拿项目锁，可在同一 step 并发；writer 仍走锁；`spawn_worker.reason` 显示；`save_artifact` 加入 Milo 白名单；时间线给并发 worker 标 `并行`，按 spawn 顺序匹配 worker_started。真实并行审查 run：两个 worker 11.12s 同时开始、33.48s / 39.23s 分别结束；Milo 直接 save_artifact 验证；工作流画布已支持并行分组（见「工作流并发拓扑」）。
@@ -241,7 +242,7 @@ DeepSeek API（deepseek-v4-pro / deepseek-flash）
 - 旧版 Working Process（Lead 编排 + worker lane/卡片）已移除；旧版全屏工作流页与聊天区工作流入口已移除。工作流画布按 `worker_started/worker_finished` 的 seq 区间分组：重叠的只读 worker 并排同一层（边仍标「创建」，布局表达并行）；串行 worker 仍画链（边标「创建/串行」）；当前只读可并行，writer 仍串行（最多 3 active），不做并行写。
 - `commit_schema` → Data 面板展示表结构；`write_app` 成功 → version card / 版本历史 / 回滚 / 发布。
 - 视觉系统：平台主色 indigo（用户气泡、Milo、主按钮、版本卡、选中态）；卡片白/浅灰底；emerald/amber/red 只用于状态点（成功/运行中/失败）；生成应用 v5 主按钮/强调色改为 indigo。
-- 动态工作流：构建台右侧「工作流」Tab 使用 React Flow 画布（Milo 节点 + 动态 worker 任务节点，拖拽/平移/缩放/小地图/节点详情，2s 轮询、自动跟随最新 run）。只读回放；独立的全屏工作流页已移除。
+- 动态工作流：构建台右侧「工作流」Tab 使用 React Flow 画布（Milo 节点 + 动态 worker 任务节点 + 结束节点，拖拽/平移/缩放/小地图/节点详情，2s 轮询、自动跟随最新 run）。自动跟随始终选 `runs[0]`（含 0 worker 直接编辑/问答）；手动选择 run 会 pinned；手动选「自动跟随」或新 run 到达时回到最新。只读回放；独立的全屏工作流页已移除。
 - 错误显示：worker 失败时名字后红点 + 真实错误；整个 run 失败时 Milo 区域显示错误文本；`ProjectState.latestRun` 提供 status/error/timing；无重试/取消按钮。
 
 ---

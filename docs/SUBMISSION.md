@@ -116,7 +116,7 @@ Postgres
 - 执行过程内容超过 **420px** 时在区域内滚动；未滚到底时底部显示淡出渐变，滚到底后渐变隐藏。
 - 版本卡摘要和 worker 总结**完整展示**，保留 Markdown；worker prompt 要求 `write_app` 版本摘要简洁（1–2 句、尽量 ≤180 字符），详细根因放到最终回复。
 - 版本卡内嵌在 Milo 对话框中：版本号、完整摘要、预览；不展示字节数；不展示 v7 → v8 中间链。
-- 工作流 Tab 保留 React Flow 无限画布：Milo 节点 + 动态 worker 节点，串行链，支持拖拽、缩放、小地图、节点详情、run 切换、自动跟随、2s 轮询。
+- 工作流 Tab 保留 React Flow 无限画布：Milo 节点 + 动态 worker 节点 + 结束节点；按真实并发分组成并排/单列链，支持拖拽、缩放、小地图、节点详情、run 切换、自动跟随（始终跟随最新 run，含 0 worker 的直接编辑/问答）、2s 轮询。
 - Code 视图提供虚拟 `app/` 文件夹（`index.html`、`styles.css`、`app.js`、`schema.json`、`README.md`），但生成物始终是单文件 HTML；不创建 `assets/`。
 - 对话支持图片上传（最多 4 张，压缩后存 `messages.images`，含图时使用 vision 模型）；支持中英文切换。
 
@@ -204,7 +204,7 @@ Postgres
 - 语言一致性：真实两轮验证（新应用 + 审查编辑）中 worker 角色名为「阅读清单应用构建者」「阅读清单代码审查与修复师」，objective、instructions、worker 总结、版本摘要与 Milo 旁白全部为中文；技术标识符保持英文；临时项目已清理。
 - 时序时间线 + 过程旁白：真实书签编辑 run（95s，2 worker）验证 4 条 Milo 旁白（读取状态前、读产物前、委派前、worker 回传后）与 2 次委派交错；UI 按真实顺序渲染、worker 名字与正文对齐、旧 run 可回放、直接处理显示 `Milo 直接回答`；mock 播放与真实 run 均验证；临时项目已清理。
 - 执行过程滚动：Team Polls 内容 873px / 视口 420px，滚动到底渐变消失；电影项目 736px / 420px；版本 v3 完整摘要正常展示。
-- 工作流画布：串行 run（Team Polls v8）3 节点、2 条边（Milo → Pink → English，边标「创建 / 串行」）；并行 run（阅读清单只读审查）Milo + 两个 worker 并排（x=-184 / 184），2 条「创建」边，工具栏/Lead 只显示 `2 个 worker`；自动跟随、run 切换、节点详情正常。
+- 工作流画布：串行 run（Team Polls v8）4 节点、3 条边（Milo → Pink → English → 结束；边标「创建 / 串行 / 完成」），结束卡显示「最终版本 v8」；并行 run（阅读清单只读审查）Milo + 两个 worker 并排（x=-184 / 184）+ 结束（y=600），4 条边（创建×2、完成×2），工具栏/Lead 只显示 `2 个 worker`；直接 run（数据问答，0 worker）自动跟随显示 Milo → 结束（3.7s，最终回复）；自动跟随、run 切换、节点详情正常。
 - 线上：首页 `200`、标题 `Milo — Atoms Demo`；`/api/health` `200`（数据库连接正常）、`/api/projects` `200`；线上真实生成 run 成功；Railway 使用 Node 22.24.0。
 
 ---
