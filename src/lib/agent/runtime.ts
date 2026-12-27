@@ -119,7 +119,7 @@ function appLanguageCode(language: "en" | "zh"): string {
 }
 
 const PLATFORM_RULES = `Platform rules (must follow):
-- Generated apps are real Vite + React 19 (JSX) multi-file projects. The platform builds them with esbuild and serves the built HTML in a sandboxed iframe; the source files are stored in the version and shown in the code panel.
+- Generated apps are real Vite + React 19 (JSX) multi-file projects. The platform builds them with esbuild and serves the built HTML in a sandboxed iframe (allow-scripts allow-forms; CSP blocks real form submissions and network); the source files are stored in the version and shown in the code panel.
 - Required project structure:
   * package.json — dependencies: react, react-dom; devDependencies may include only vite, @vitejs/plugin-react, typescript, @types/react, @types/react-dom; scripts: dev/build/preview.
   * vite.config.js — uses @vitejs/plugin-react (for the standalone Vite project; the platform build uses esbuild).

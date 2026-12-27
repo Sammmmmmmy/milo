@@ -111,7 +111,7 @@ export default function AppFrame({
     <iframe
       ref={iframeRef}
       title="Generated app"
-      sandbox="allow-scripts"
+      sandbox="allow-scripts allow-forms"
       srcDoc={srcDoc}
       referrerPolicy="no-referrer"
       className={`h-full w-full border-0 bg-white ${className}`}
