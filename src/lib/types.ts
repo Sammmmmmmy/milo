@@ -60,7 +60,10 @@ export type Version = {
   id: string;
   projectId: string;
   number: number;
+  /** Built, self-contained HTML served to the preview iframe and public page. */
   html: string;
+  /** Source files for React multi-file projects; null for legacy single-HTML versions. */
+  files: Record<string, string> | null;
   schemaSnapshot: SchemaSnapshot;
   summary: string | null;
   parentVersionId: string | null;

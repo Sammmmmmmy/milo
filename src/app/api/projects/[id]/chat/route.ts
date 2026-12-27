@@ -1,6 +1,7 @@
 import { executeAgentRun } from "@/lib/agent/runtime";
 import { createEventSink } from "@/lib/agent/event-sink";
 import { createRunForUserMessage, getProject } from "@/lib/repo";
+import { resetWorkspace } from "@/lib/workspace";
 import type { MessageImage } from "@/lib/types";
 
 export const dynamic = "force-dynamic";
@@ -71,6 +72,9 @@ export async function POST(
     if (!project) return Response.json({ error: "Project not found" }, { status: 404 });
 
     const { runId } = await createRunForUserMessage(id, message, images);
+    // Every user turn starts from the committed version; uncommitted workspace edits
+    // from a previous run are intentionally discarded.
+    resetWorkspace(id);
 
     const encoder = new TextEncoder();
     const stream = new ReadableStream<Uint8Array>({

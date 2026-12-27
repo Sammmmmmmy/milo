@@ -225,7 +225,9 @@ function buildTimeline(events: UiEvent[], tasks: UiTask[], showFinal: boolean): 
     const edited = events.some(
       (event) =>
         event.type === "lead_tool" &&
-        (asString(event.toolName) === "write_app" || asString(event.toolName) === "commit_schema"),
+        ["write_app", "write_file", "edit_file", "delete_file", "commit_version", "commit_schema"].includes(
+          asString(event.toolName),
+        ),
     );
     items.push({ kind: "final", key: "final", direct: tasks.length === 0, edited });
   }

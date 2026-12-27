@@ -70,6 +70,8 @@ async function createPlatformSchema(client: PoolClient): Promise<void> {
         UNIQUE (project_id, number)
       );
 
+      ALTER TABLE versions ADD COLUMN IF NOT EXISTS files jsonb;
+
       CREATE TABLE IF NOT EXISTS agent_runs (
         id text PRIMARY KEY,
         project_id text NOT NULL REFERENCES projects(id) ON DELETE CASCADE,

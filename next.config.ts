@@ -3,7 +3,7 @@ import type { NextConfig } from "next";
 const nextConfig: NextConfig = {
   cacheComponents: false,
   partialPrefetching: false,
-  serverExternalPackages: ["pg"],
+  serverExternalPackages: ["pg", "esbuild"],
   allowedDevOrigins: ["127.0.0.1", "localhost"],
   outputFileTracingRoot: process.cwd(),
   turbopack: {

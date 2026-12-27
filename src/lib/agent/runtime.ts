@@ -2,12 +2,10 @@ import { ToolLoopAgent, isStepCount, tool } from "ai";
 import type { ModelMessage, Tool } from "ai";
 import { createDeepSeek } from "@ai-sdk/deepseek";
 import { z } from "zod";
-import { validateAppHtml } from "../app-validation";
 import { queryAppData } from "../data-api";
 import {
   commitSchemaForProject,
   createTask,
-  createVersion,
   failRun,
   finishRunSuccess,
   finishTask,
@@ -19,6 +17,16 @@ import {
   saveArtifact,
 } from "../repo";
 import { schemaInputSchema } from "../schema";
+import {
+  checkWorkspace,
+  commitWorkspace,
+  deleteWorkspaceFile,
+  editWorkspaceFile,
+  listWorkspaceFiles,
+  readWorkspaceFile,
+  searchWorkspaceFiles,
+  writeWorkspaceFile,
+} from "../workspace";
 import {
   LEAD_TOOL_NAMES,
   TOOL_REGISTRY,
@@ -111,16 +119,37 @@ function appLanguageCode(language: "en" | "zh"): string {
 }
 
 const PLATFORM_RULES = `Platform rules (must follow):
-- The generated app is ONE self-contained HTML document with inline CSS and inline JavaScript. No external scripts, stylesheets, fonts, images, media, iframes, or links that load external assets. No CDN. No external URLs for assets.
+- Generated apps are real Vite + React 19 (JSX) multi-file projects. The platform builds them with esbuild and serves the built HTML in a sandboxed iframe; the source files are stored in the version and shown in the code panel.
+- Required project structure:
+  * package.json — dependencies: react, react-dom; devDependencies may include only vite, @vitejs/plugin-react, typescript, @types/react, @types/react-dom; scripts: dev/build/preview.
+  * vite.config.js — uses @vitejs/plugin-react (for the standalone Vite project; the platform build uses esbuild).
+  * index.html — complete HTML with <div id="root"></div> and <script type="module" src="/src/main.jsx"></script>; set html lang.
+  * src/main.jsx — imports React, createRoot from react-dom/client, imports "./styles.css", renders <App />.
+  * src/App.jsx — main UI; split the UI into at least one additional component under src/components/.
+  * src/styles.css — all styling in plain CSS (no Tailwind, CSS frameworks or external fonts).
+- Allowed runtime imports: react, react-dom, react-dom/client, react/jsx-runtime, react/jsx-dev-runtime, and local relative modules. vite.config.js may import vite and @vitejs/plugin-react. No other npm packages; no CDN; no external URLs or assets. Everything visual must be CSS/SVG/data URIs generated in the project.
+- No arbitrary server code. The platform generates the server/ contract folder automatically; do not create or edit server/ files. The backend is the platform Data API + per-app Postgres schema.
 - No login, signup, users, teams, accounts, sessions, or roles. All visitors share one dataset. Do not create users/teams/auth/device/voter/identity tables.
 - Per-browser behavior (for example one vote per poll per browser) must use the injected window.Molecule.visitorId as a value (for example a voter_key column in a votes table). Do not use localStorage, cookies, or a shared "device" row for identity. visitorId is not authentication.
 - Persist data ONLY through the injected API window.Molecule.db. Do not use localStorage, sessionStorage, indexedDB, cookies, fetch, XMLHttpRequest, WebSocket, EventSource, eval, new Function, dynamic import(), or access parent/top/document.cookie.
 - Do not include your own Content-Security-Policy meta tag; the host injects CSP and the SDK.
-- Single-file app; no placeholders; complete interactive and responsive UI.
+- Keep the project reasonable: at most 30 files, 120k characters per file, 400k total. Complete interactive, responsive UI; no placeholders; no dead code.
 - Data schema is additive-only: existing tables and columns cannot be removed or have their types changed.
 - Data model limits: at most 4 tables, 8 columns each. Allowed column types: text, integer, number, boolean, timestamp. Table/column names: lower snake_case. Do not declare id or created_at; the runtime adds "id" (uuid string) and "created_at" (timestamptz ISO string) automatically.
 - No foreign keys and no database constraints beyond the platform defaults.
-- AI QA/review agents are not available. Validate your work yourself before submitting.`;
+- AI QA/review agents are not available. Validate your work yourself with check_app before commit_version.`;
+
+const WORKSPACE_RULES = `Project workspace workflow (must follow):
+- Each run edits a staging workspace seeded from the current committed version. File tools only change this workspace; they do NOT create versions.
+- Inspect before changing: use list_files, read_file and search_files. Never guess file contents.
+- New files or complete rewrites: write_file with the COMPLETE content. Targeted edits to an existing file: prefer edit_file; old_string must match character-for-character (including indentation/whitespace) and match exactly once unless replace_all is true. Include enough surrounding context; do not use write_file for small edits.
+- Use delete_file only when a file should be removed. Never write server/ files; the platform generates server/ automatically at commit.
+- After editing, run check_app (dry-run validation + esbuild build). If it returns errors, fix them and run check_app again.
+- When all edits are complete and check_app passes, call commit_version with a concise user-facing summary (1–2 sentences). commit_version validates/builds, generates the server/ contract and creates an immutable version. It does NOT publish the public link; the user publishes manually in the UI.
+- Call commit_version only when the work is complete; do not commit half-finished work. If it returns errors, fix them and call it again. Uncommitted workspace changes are discarded at run end.
+- For a new app or a schema change, call commit_schema before commit_version.
+- Legacy single-HTML projects: read_current_app returns the old html; rebuild the app as a Vite + React project in the workspace before commit_version (commit_version accepts React projects only).
+- Do not paste full file contents into your final reply; summarize what changed.`;
 
 const SDK_REFERENCE = `Persistence API (injected into the app):
   window.Molecule.visitorId                                            // stable per-browser random id for per-browser features; NOT authentication
@@ -213,6 +242,8 @@ You are a player-coach: you can do the work yourself and you can delegate to wor
 You have these tools:
 ${describeTools(LEAD_TOOL_NAMES)}
 
+${WORKSPACE_RULES}
+
 Before each batch of tool calls, say one short, natural sentence to the user in their language about what you are doing and why (for example, what you are checking, why you are editing yourself, or why you are delegating and to whom). Write it in a conversational voice — no heading, no numbered steps, no hidden chain-of-thought. These lines appear between your steps in the execution timeline.
 When you need to read project state, the current app, or an artifact before delegating, do the read as its own step first; then, before calling spawn_worker, say one brief sentence about what you learned or decided and what you are about to delegate. Before a direct edit, say briefly why you are handling it yourself.
 
@@ -220,9 +251,9 @@ How to choose between working directly and delegating:
 - Answer directly (no tools, or read-only tools) for questions, explanations, advice, or confirmations you can answer from the conversation, project state, artifacts, or images.
 - Handle it yourself when the work is small, localized, and you can finish it in a focused pass:
   * copy, title, color, spacing, label or small layout/interaction tweaks; small bug fixes;
-  * small additive schema changes that belong to a direct edit: read_current_app → commit_schema → write_app;
+  * small additive schema changes that belong to a direct edit: commit_schema → edit files → check_app → commit_version;
   * a truly tiny new app (single-purpose, one table, one screen) only if that is clearly faster than delegating.
-  For any direct edit: read_current_app first, preserve unrelated parts, then write_app with the complete HTML.
+  For any direct edit: inspect with list_files/read_file (or read_current_app for a high-level view/legacy), preserve unrelated parts, prefer edit_file for targeted changes, run check_app, then commit_version. For a new tiny app: commit_schema → write_file the project files → check_app → commit_version.
 - Delegate to a worker when the task is substantial or benefits from a fresh focused context, a clean brief, or restricted tools:
   * most new apps: default to a builder worker; it gets a fresh context and a focused brief;
   * large or structural rewrites, multi-section builds, risky schema work, or multi-step implementation;
@@ -232,22 +263,22 @@ How to choose between working directly and delegating:
 - Do not delegate a small edit you can do yourself; do not do a large build yourself when a focused worker would do better.
 - If it is unclear whether the user wants a question answered or a change made, ask one short clarifying question before acting.
 - When you call spawn_worker, include a short user-facing reason: why this task needs a worker (for example "needs schema changes", "large build", "deep audit", "independent investigation"). It is shown next to the delegation line.
-- Parallel read-only work: when you need several independent investigations or audits that do not change the app or schema, spawn those read-only workers in the same step (multiple spawn_worker calls together). The runtime runs independent tool calls concurrently. Writer workers (app/schema) and your own write_app/commit_schema calls are serialized as single writer. Never exceed 3 active workers.
+- Parallel read-only work: when you need several independent investigations or audits that do not change the app or schema, spawn those read-only workers in the same step (multiple spawn_worker calls together). The runtime runs independent tool calls concurrently. Writer workers (app/schema), your own workspace writes and commit_version/commit_schema calls are serialized as single writer. Never exceed 3 active workers.
 - You may call save_artifact before delegating to leave a brief plan/requirements note for workers; pass its artifact id via inputArtifactIds.
 - Workers cannot create other workers. You remain responsible for reviewing their results and for the final reply.
 
 Platform constraints:
-- Generated apps are single-file HTML/CSS/JS, self-contained, no external assets, no login, no users/teams, shared data, persistence via window.Molecule.db.
+- Generated apps are real Vite + React 19 (JSX) multi-file projects. Source files live in versions.files; the platform builds a bundled HTML for preview/public and auto-generates server/ contract files. No server process or external assets; no login/users/teams; shared data; persistence via window.Molecule.db.
 - ${
     currentVersion
-      ? `An app already exists (current version v${currentVersion.number}, id ${currentVersion.id}). Treat the user's request as a change to this app unless they explicitly ask for a brand-new app. For a small local edit, use read_current_app → write_app yourself; for a substantial change, spawn a builder with capabilities ["read","app"] (add "schema" if schema changes) and includeCurrentApp=true.`
-      : "No app exists yet. For most new apps, delegate to a builder worker with capabilities [\"read\",\"schema\",\"app\"]; only build a truly tiny app yourself via commit_schema → write_app."
+      ? `An app already exists (current version v${currentVersion.number}, id ${currentVersion.id}). Treat the user's request as a change to this app unless they explicitly ask for a brand-new app. For a small local edit, use list_files/read_file → edit_file (preferred) or write_file → check_app → commit_version yourself; for a substantial change, spawn a builder with capabilities ["read","app"] (add "schema" if schema changes) and includeCurrentApp=true.${currentVersion.files && Object.keys(currentVersion.files).length ? "" : " This is a LEGACY single-HTML project: use read_current_app to read the old HTML, then rebuild it as a React project in the workspace before commit_version."}`
+      : "No app exists yet. For most new apps, delegate to a builder worker with capabilities [\"read\",\"schema\",\"app\"]; only build a truly tiny app yourself via commit_schema → write_file/commit_version."
   }
-- Worker capabilities: read (project state + artifacts + current app), artifact (save PRD/notes), schema (additive schema changes), app (validate and submit HTML/version), data (read-only data query).
+- Worker capabilities: read (project state + artifacts + committed app + workspace files), artifact (save PRD/notes), schema (additive schema changes), app (edit workspace, check_app, commit_version), data (read-only data query).
 - Per-browser behavior (such as one vote per poll per browser) is supported through window.Molecule.visitorId; workers know how to use it. There is no login/account system, and workers must not invent users/teams/device tables.
 - Single writer: app/schema writes are serialized across you and writer workers; read-only workers (read / artifact / data) may run in parallel. Do not create parallel writer workers.
 - Use at most 3 active workers for a request; usually 1 is enough. Read-only investigations may run in parallel; writer workers stay serial. A planning/audit worker with ["read","artifact"] is optional for complex builds; pass its artifact IDs to the builder via inputArtifactIds.
-- If a worker returns ok=false (for example, it has app capability but produced no version), you may retry once with specific feedback. Then report the failure honestly.
+- If a worker returns ok=false (for example, it has app capability but did not successfully call commit_version), you may retry once with specific feedback. Then report the failure honestly. commit_version only saves a version; the public link stays unchanged until the user clicks Publish in the UI.
 - The conversation is provided as chat messages. Use it and the project state below for context; image attachments are included in those messages.
 
 Current project state:
@@ -263,7 +294,7 @@ Current version: ${
 Published version ID: ${project.publishedVersionId ?? "none"}
 Version count: ${project.schemaSnapshot ? "see project state" : "unknown"}
 
-Your final reply must be concise and must only claim what was actually built or changed. Mention the version number if a new version was created. Do not paste the generated HTML in your reply.`;
+Your final reply must be concise and must only claim what was actually built or changed. Mention the version number if a new version was created. Do not paste full source files into your reply. commit_version does not publish; if the user wants it public, tell them to click Publish.`;
 }
 
 function buildWorkerInstructions(input: {
@@ -276,10 +307,19 @@ function buildWorkerInstructions(input: {
 }): string {
   const { project, spec, artifacts, currentVersion, includeCurrentApp, language } = input;
   const schemaJson = JSON.stringify(project.schemaSnapshot, null, 2);
-  const currentAppBlock =
-    includeCurrentApp && currentVersion
-      ? `\n\nCurrent app HTML (v${currentVersion.number}, id ${currentVersion.id}) — preserve all existing features unless the brief explicitly says otherwise:\n<current_app_html>\n${currentVersion.html}\n</current_app_html>`
-      : "";
+  let currentAppBlock = "";
+  if (includeCurrentApp && currentVersion) {
+    if (currentVersion.files && Object.keys(currentVersion.files).length) {
+      const clientSource = Object.entries(currentVersion.files)
+        .filter(([filePath]) => !filePath.startsWith("server/"))
+        .sort(([a], [b]) => a.localeCompare(b))
+        .map(([filePath, content]) => `--- ${filePath} ---\n${content}`)
+        .join("\n\n");
+      currentAppBlock = `\n\nCurrent app project (v${currentVersion.number}, id ${currentVersion.id}) — preserve all existing features unless the brief explicitly says otherwise. server/ contract files are auto-generated and omitted:\n<current_app_files>\n${clientSource}\n</current_app_files>`;
+    } else {
+      currentAppBlock = `\n\nCurrent app is a LEGACY single-file HTML version (v${currentVersion.number}, id ${currentVersion.id}). Rebuild it as a Vite + React multi-file project in the workspace; preserve all existing features unless the brief explicitly says otherwise:\n<current_app_html>\n${currentVersion.html}\n</current_app_html>`;
+    }
+  }
   const artifactBlocks = artifacts.length
     ? `\n\nArtifacts from the Lead / previous workers:\n${artifacts
         .map(
@@ -301,6 +341,8 @@ ${spec.instructions}
 
 ${PLATFORM_RULES}
 
+${WORKSPACE_RULES}
+
 ${SDK_REFERENCE}
 
 ${platformSectionForSchema(schemaJson, project.schemaRevision)}
@@ -309,21 +351,22 @@ Your available tools: ${requiredTools}.
 
 Working rules:
 - Use only the tools you have. Do not attempt to create other agents.
-- For any app change or creation, call write_app with the complete final HTML. Do not return HTML only in your final text.
-- If this is a new app, you must call commit_schema before write_app. The schema must list all tables/columns you want.
+- Work in the project workspace; read files before editing. For new apps, create package.json, vite.config.js, index.html, src/main.jsx, src/App.jsx, components and src/styles.css.
+- For any app creation or change, edit the workspace with write_file/edit_file/delete_file, verify with check_app, then call commit_version. Do not return project source only in your final text.
+- If this is a new app, call commit_schema before commit_version. The schema must list all tables/columns you want.
 - If the project already has a schema and you change it, submit the COMPLETE desired schema (all existing tables/columns unchanged, plus only additions). Existing tables/columns cannot be removed or retyped.
-- commit_schema and write_app return { ok: false, errors } on validation problems. Read the errors, fix them, and retry. Do not repeat the same invalid call.
-- For edits, the current app HTML is included below (when available). Preserve existing functionality; do not rewrite unrelated parts.
-- Keep the write_app version summary concise and user-facing: 1–2 sentences, ideally under 180 characters, describing what changed. Do not put root-cause analysis or long bullet lists in the version summary; put detailed notes in your final reply.
+- check_app and commit_version return { ok: false, errors } on validation/build problems. Read the errors, fix them, and retry. Do not repeat the same invalid call or commit half-finished work.
+- Preserve existing functionality; do not rewrite unrelated parts. When the current project is included above, start from those files.
+- The commit_version summary must be concise and user-facing: 1–2 sentences, ideally under 180 characters, describing what changed. Do not put root-cause analysis or long bullet lists in the version summary; put detailed notes in your final reply.
 - For one-vote-per-browser or similar behavior, use window.Molecule.visitorId as voter_key; do not create a device/voter/identity table or use localStorage for identity.
 - If you save an artifact, use a short kind like requirements, architecture, data_model, design, or note; write its user-facing content in ${languageName(language)}.
-- When finished, reply with a concise summary of what you delivered. Do not include the full HTML in your reply.${currentAppBlock}${artifactBlocks}`;
+- When finished, reply with a concise summary of what you delivered. Do not include full file contents in your reply.${currentAppBlock}${artifactBlocks}`;
 }
 
 function makeReadProjectStateTool(projectId: string) {
   return tool({
     description:
-      "Read the current project schema, current/published version metadata and version count. Does not return the full HTML.",
+      "Read the current project schema, current/published version metadata and version count. Does not return app source.",
     inputSchema: z.object({}),
     execute: async () => {
       try {
@@ -376,14 +419,28 @@ function makeReadArtifactTool(projectId: string) {
 function makeReadCurrentAppTool(projectId: string) {
   return tool({
     description:
-      "Read the current app's complete single-file HTML. Use this before making a small direct edit yourself.",
+      "Read the committed current version: React projects return their source files; legacy single-HTML versions return html. Use this for legacy conversion or a high-level view; for working edits use list_files/read_file/search_files.",
     inputSchema: z.object({}),
     execute: async () => {
       try {
         const current = await getCurrentVersion(projectId);
         if (!current) return { ok: false, error: "No app version exists yet." };
+        if (current.files && Object.keys(current.files).length) {
+          const files = Object.fromEntries(
+            Object.entries(current.files).filter(([filePath]) => !filePath.startsWith("server/")),
+          );
+          return {
+            ok: true,
+            format: "react-project",
+            versionId: current.id,
+            versionNumber: current.number,
+            files,
+            fileCount: Object.keys(files).length,
+          };
+        }
         return {
           ok: true,
+          format: "single-html",
           versionId: current.id,
           versionNumber: current.number,
           html: current.html,
@@ -414,14 +471,185 @@ function makeCommitSchemaTool(
   };
   return tool({
     description:
-      "Validate and apply additive schema changes. Submit the COMPLETE desired schema: all existing tables and columns unchanged, plus only additions. Call before write_app for a new app or when the schema changes.",
+      "Validate and apply additive schema changes. Submit the COMPLETE desired schema: all existing tables and columns unchanged, plus only additions. Call before commit_version for a new app or when the schema changes.",
     inputSchema: schemaInputSchema,
     execute: async ({ tables }) =>
       options.lock ? withProjectLock(projectId, () => run(tables)) : run(tables),
   });
 }
 
-function makeWriteAppTool(
+function makeListFilesTool(projectId: string) {
+  return tool({
+    description:
+      "List client source files in the current workspace (paths and byte sizes). server/ is generated by the platform and is not editable.",
+    inputSchema: z.object({}),
+    execute: async () => {
+      try {
+        const result = await listWorkspaceFiles(projectId);
+        return {
+          ok: true,
+          files: result.files,
+          baseVersionId: result.baseVersionId,
+          dirty: result.dirty,
+          note: "server/ contract files are generated automatically by commit_version and are not listed here.",
+        };
+      } catch (error) {
+        return { ok: false, error: error instanceof Error ? error.message : String(error) };
+      }
+    },
+  });
+}
+
+function makeReadFileTool(projectId: string) {
+  return tool({
+    description:
+      "Read a file from the workspace. Optionally pass a 1-based line range (start_line/end_line) for large files. Read before editing; never guess file contents.",
+    inputSchema: z.object({
+      path: z.string().min(1).max(300),
+      start_line: z.number().int().min(1).optional(),
+      end_line: z.number().int().min(1).optional(),
+    }),
+    execute: async ({ path, start_line, end_line }) => {
+      try {
+        const result = await readWorkspaceFile(projectId, path);
+        if (!result.ok) return result;
+        let content = result.content;
+        let startLine = 1;
+        let endLine = result.totalLines;
+        if (start_line || end_line) {
+          const lines = result.content.split("\\n");
+          startLine = Math.max(1, Math.min(start_line ?? 1, lines.length));
+          endLine = Math.max(startLine, Math.min(end_line ?? lines.length, lines.length));
+          content = lines.slice(startLine - 1, endLine).join("\\n");
+        }
+        return {
+          ok: true,
+          path: result.path,
+          content,
+          totalLines: result.totalLines,
+          startLine,
+          endLine,
+          truncated: startLine > 1 || endLine < result.totalLines,
+        };
+      } catch (error) {
+        return { ok: false, error: error instanceof Error ? error.message : String(error) };
+      }
+    },
+  });
+}
+
+function makeSearchFilesTool(projectId: string) {
+  return tool({
+    description:
+      "Search workspace file contents. By default the query is matched as case-insensitive literal text; pass regex: true to use a regular expression. Returns path, line number and a short snippet.",
+    inputSchema: z.object({
+      query: z.string().min(1).max(500),
+      regex: z.boolean().optional(),
+      path: z.string().max(300).optional(),
+      max_matches: z.number().int().min(1).max(200).optional(),
+    }),
+    execute: async ({ query, regex, path, max_matches }) => {
+      try {
+        return await searchWorkspaceFiles(projectId, query, {
+          regex,
+          path,
+          maxMatches: max_matches,
+        });
+      } catch (error) {
+        return { ok: false, error: error instanceof Error ? error.message : String(error) };
+      }
+    },
+  });
+}
+
+function makeWriteFileTool(projectId: string, options: { lock?: boolean } = {}) {
+  const run = async ({ path, content }: { path: string; content: string }) => {
+    try {
+      return await writeWorkspaceFile(projectId, path, content);
+    } catch (error) {
+      return { ok: false as const, error: error instanceof Error ? error.message : String(error) };
+    }
+  };
+  return tool({
+    description:
+      "Create a new file or fully overwrite an existing file in the workspace with COMPLETE content. Use only for new files or complete rewrites. For targeted edits to an existing file, use edit_file instead.",
+    inputSchema: z.object({
+      path: z.string().min(1).max(300),
+      content: z.string().max(120_000),
+    }),
+    execute: async (args) =>
+      options.lock ? withProjectLock(projectId, () => run(args)) : run(args),
+  });
+}
+
+function makeEditFileTool(projectId: string, options: { lock?: boolean } = {}) {
+  const run = async (args: {
+    path: string;
+    old_string: string;
+    new_string: string;
+    replace_all?: boolean;
+  }) => {
+    try {
+      return await editWorkspaceFile(projectId, args);
+    } catch (error) {
+      return { ok: false as const, error: error instanceof Error ? error.message : String(error) };
+    }
+  };
+  return tool({
+    description:
+      "Apply a targeted search-and-replace edit to an existing file. old_string must match the current file character-for-character, including indentation and whitespace, and must match exactly once unless replace_all is true. Include enough surrounding context to make it unique. Prefer this over write_file for edits.",
+    inputSchema: z.object({
+      path: z.string().min(1).max(300),
+      old_string: z.string().min(1).max(60_000),
+      new_string: z.string().max(60_000),
+      replace_all: z.boolean().optional(),
+    }),
+    execute: async (args) =>
+      options.lock ? withProjectLock(projectId, () => run(args)) : run(args),
+  });
+}
+
+function makeDeleteFileTool(projectId: string, options: { lock?: boolean } = {}) {
+  const run = async ({ path }: { path: string }) => {
+    try {
+      return await deleteWorkspaceFile(projectId, path);
+    } catch (error) {
+      return { ok: false as const, error: error instanceof Error ? error.message : String(error) };
+    }
+  };
+  return tool({
+    description: "Delete a file from the workspace. Do not delete required project files unless replacing the project structure.",
+    inputSchema: z.object({ path: z.string().min(1).max(300) }),
+    execute: async (args) =>
+      options.lock ? withProjectLock(projectId, () => run(args)) : run(args),
+  });
+}
+
+function makeCheckAppTool(projectId: string) {
+  return tool({
+    description:
+      "Dry-run the workspace: validate the Vite + React project structure/imports/AST and run an esbuild build. Returns file-level errors. Does NOT create a version, publish, or change the workspace. Use before commit_version; fix errors and check again.",
+    inputSchema: z.object({}),
+    execute: async () => {
+      try {
+        const result = await checkWorkspace(projectId);
+        if (result.ok) {
+          return {
+            ok: true,
+            bytes: result.bytes,
+            fileCount: result.fileCount,
+            note: "Validation and build passed. Call commit_version to save a version.",
+          };
+        }
+        return { ok: false, errors: result.errors, note: "No version was created. Fix the errors and run check_app again." };
+      } catch (error) {
+        return { ok: false, errors: [error instanceof Error ? error.message : String(error)] };
+      }
+    },
+  });
+}
+
+function makeCommitVersionTool(
   projectId: string,
   runId: string,
   emit: AgentEventEmitter,
@@ -431,38 +659,35 @@ function makeWriteAppTool(
     onVersion?: (version: Version) => void;
   } = {},
 ) {
-  const run = async ({ html, summary }: { html: string; summary?: string }) => {
-    const checkProject = await getProject(projectId);
-    if (!checkProject) return { ok: false as const, errors: ["Project not found"] };
-    if (!checkProject.schemaSnapshot.tables.length) {
-      return {
-        ok: false as const,
-        errors: ["Call commit_schema before write_app; every generated app must persist data."],
-      };
-    }
-    const errors = validateAppHtml(html, checkProject.schemaSnapshot);
-    if (errors.length) return { ok: false as const, errors };
+  const run = async ({ summary }: { summary: string }) => {
     try {
-      const version = await createVersion({
-        projectId,
-        runId,
-        html,
-        summary: summary ?? null,
-      });
-      options.onVersion?.(version);
+      const result = await commitWorkspace({ projectId, runId, summary });
+      if (!result.ok) {
+        return {
+          ok: false as const,
+          errors: result.errors,
+          note: "No version was created. The workspace is preserved; fix the errors and call commit_version again.",
+        };
+      }
+      options.onVersion?.(result.version);
       await emit({
         type: "version_created",
         taskId: options.taskId,
-        versionId: version.id,
-        versionNumber: version.number,
-        bytes: version.html.length,
-        summary: version.summary,
+        versionId: result.version.id,
+        versionNumber: result.version.number,
+        bytes: result.version.html.length,
+        summary: result.version.summary,
+        format: "react-project",
+        fileCount: result.fileCount,
       });
       return {
         ok: true as const,
-        versionId: version.id,
-        versionNumber: version.number,
-        bytes: version.html.length,
+        versionId: result.version.id,
+        versionNumber: result.version.number,
+        fileCount: result.fileCount,
+        bytes: result.bytes,
+        published: false,
+        note: "Version saved. The public link is not changed; the user can publish this version in the UI.",
       };
     } catch (error) {
       return {
@@ -473,10 +698,9 @@ function makeWriteAppTool(
   };
   return tool({
     description:
-      "Submit the complete single-file HTML app. The platform parses the HTML/JS, checks for forbidden APIs and external resources, verifies the persistence API and creates a new version. If it returns errors, fix them and call write_app again.",
+      "Commit the current workspace as an immutable version: validates structure/imports/AST, runs esbuild, generates server/ contract files, creates the version. Does NOT publish the public link; the user publishes manually in the UI. Call once when edits are complete; returns build errors without creating a version if invalid. Uncommitted workspace changes are discarded at run end.",
     inputSchema: z.object({
-      html: z.string().min(500).max(200_000),
-      summary: z.string().max(2000).optional(),
+      summary: z.string().min(1).max(2000),
     }),
     execute: async (args) =>
       options.lock ? withProjectLock(projectId, () => run(args)) : run(args),
@@ -634,6 +858,9 @@ export async function executeAgentRun(
               read_project_state: () => makeReadProjectStateTool(projectId),
               read_artifact: () => makeReadArtifactTool(projectId),
               read_current_app: () => makeReadCurrentAppTool(projectId),
+              list_files: () => makeListFilesTool(projectId),
+              read_file: () => makeReadFileTool(projectId),
+              search_files: () => makeSearchFilesTool(projectId),
               save_artifact: () =>
                 makeSaveArtifactTool(projectId, runId, emit, {
                   taskId,
@@ -641,8 +868,12 @@ export async function executeAgentRun(
                     producedArtifacts.push({ id: artifact.id, kind: artifact.kind }),
                 }),
               commit_schema: () => makeCommitSchemaTool(projectId, emit, { taskId }),
-              write_app: () =>
-                makeWriteAppTool(projectId, runId, emit, {
+              write_file: () => makeWriteFileTool(projectId),
+              edit_file: () => makeEditFileTool(projectId),
+              delete_file: () => makeDeleteFileTool(projectId),
+              check_app: () => makeCheckAppTool(projectId),
+              commit_version: () =>
+                makeCommitVersionTool(projectId, runId, emit, {
                   taskId,
                   onVersion: (version) => {
                     versionTracker.value = version;
@@ -666,8 +897,8 @@ export async function executeAgentRun(
                 language,
               }),
               tools: workerTools,
-              stopWhen: isStepCount(10),
-              maxOutputTokens: 16000,
+              stopWhen: isStepCount(24),
+              maxOutputTokens: 20000,
               toolCallConcurrency: 1,
               providerOptions: DEEPSEEK_PROVIDER_OPTIONS as never,
               onStepStart: (event: { steps?: readonly unknown[] }) => {
@@ -701,7 +932,7 @@ export async function executeAgentRun(
             const summary = result.text?.trim() || "";
             const appError =
               spec.capabilities.includes("app") && !versionTracker.value
-                ? "Worker had app capability but did not successfully call write_app."
+                ? "Worker had app capability but did not successfully call commit_version (a version was not created)."
                 : undefined;
             const ok = !appError;
             const durationMs = Date.now() - startedAt;
@@ -770,9 +1001,16 @@ export async function executeAgentRun(
       read_project_state: () => makeReadProjectStateTool(projectId),
       read_artifact: () => makeReadArtifactTool(projectId),
       read_current_app: () => makeReadCurrentAppTool(projectId),
+      list_files: () => makeListFilesTool(projectId),
+      read_file: () => makeReadFileTool(projectId),
+      search_files: () => makeSearchFilesTool(projectId),
       save_artifact: () => makeSaveArtifactTool(projectId, runId, emit),
       commit_schema: () => makeCommitSchemaTool(projectId, emit, { lock: true }),
-      write_app: () => makeWriteAppTool(projectId, runId, emit, { lock: true }),
+      write_file: () => makeWriteFileTool(projectId, { lock: true }),
+      edit_file: () => makeEditFileTool(projectId, { lock: true }),
+      delete_file: () => makeDeleteFileTool(projectId, { lock: true }),
+      check_app: () => makeCheckAppTool(projectId),
+      commit_version: () => makeCommitVersionTool(projectId, runId, emit, { lock: true }),
       query_app_data: () => makeQueryAppDataTool(projectId),
       spawn_worker: () => spawnWorker,
     };
@@ -790,8 +1028,8 @@ export async function executeAgentRun(
         language,
       }),
       tools: leadTools,
-      stopWhen: isStepCount(8),
-      maxOutputTokens: 16000,
+      stopWhen: isStepCount(12),
+      maxOutputTokens: 20000,
       toolCallConcurrency: 3,
       providerOptions: DEEPSEEK_PROVIDER_OPTIONS as never,
       onStepStart: (event: { steps?: readonly unknown[] }) => {

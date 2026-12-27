@@ -75,7 +75,12 @@ function isExternalUrl(value: string): boolean {
   return /^(https?:)?\/\//i.test(trimmed);
 }
 
-function checkScriptAst(scriptIndex: number, code: string, sourceType: "script" | "module"): string[] {
+function checkScriptAst(
+  scriptIndex: number,
+  code: string,
+  sourceType: "script" | "module",
+  label = `Inline script #${scriptIndex + 1}`,
+): string[] {
   const errors: string[] = [];
   let ast: unknown;
   try {
@@ -86,7 +91,7 @@ function checkScriptAst(scriptIndex: number, code: string, sourceType: "script" 
     });
   } catch (error) {
     errors.push(
-      `Inline script #${scriptIndex + 1} has a JavaScript syntax error: ${
+      `${label} has a JavaScript syntax error: ${
         error instanceof Error ? error.message : String(error)
       }`,
     );
@@ -104,14 +109,14 @@ function checkScriptAst(scriptIndex: number, code: string, sourceType: "script" 
       };
       if (current.type === "Identifier" && current.name && FORBIDDEN_IDENTIFIERS.has(current.name)) {
         errors.push(
-          `Inline script uses forbidden API "${current.name}". Use window.Molecule.db instead of direct network/storage APIs.`,
+          `${label} uses forbidden API "${current.name}". Use window.Molecule.db instead of direct network/storage APIs.`,
         );
       }
       if (current.type === "NewExpression" && current.callee?.type === "Identifier" && current.callee.name === "Function") {
-        errors.push("Inline script uses new Function, which is not allowed.");
+        errors.push(`${label} uses new Function, which is not allowed.`);
       }
       if (current.type === "ImportExpression") {
-        errors.push("Inline script uses dynamic import(), which is not allowed.");
+        errors.push(`${label} uses dynamic import(), which is not allowed.`);
       }
       if (current.type === "MemberExpression") {
         const objectName = current.object?.name;
@@ -120,34 +125,43 @@ function checkScriptAst(scriptIndex: number, code: string, sourceType: "script" 
           (typeof current.property?.value === "string" ? current.property.value : undefined);
         if (propertyName && FORBIDDEN_IDENTIFIERS.has(propertyName)) {
           errors.push(
-            `Inline script accesses forbidden API "${propertyName}". Use window.Molecule.db instead.`,
+            `${label} accesses forbidden API "${propertyName}". Use window.Molecule.db instead.`,
           );
         }
         if (
           (objectName === "window" || objectName === "globalThis") &&
           (propertyName === "parent" || propertyName === "top" || propertyName === "open")
         ) {
-          errors.push(`Inline script accesses window.${propertyName}, which is not allowed in the sandbox.`);
+          errors.push(`${label} accesses window.${propertyName}, which is not allowed in the sandbox.`);
         }
         if (objectName === "document" && propertyName === "cookie") {
-          errors.push("Inline script accesses document.cookie, which is not allowed.");
+          errors.push(`${label} accesses document.cookie, which is not allowed.`);
         }
         if (objectName === "navigator" && propertyName === "sendBeacon") {
-          errors.push("Inline script accesses navigator.sendBeacon, which is not allowed.");
+          errors.push(`${label} accesses navigator.sendBeacon, which is not allowed.`);
         }
         if ((objectName === "parent" || objectName === "top") && propertyName) {
-          errors.push("Inline script tries to access the parent frame, which is not allowed.");
+          errors.push(`${label} tries to access the parent frame, which is not allowed.`);
         }
       }
     });
   } catch (error) {
     errors.push(
-      `Inline script #${scriptIndex + 1} could not be analyzed: ${
+      `${label} could not be analyzed: ${
         error instanceof Error ? error.message : String(error)
       }`,
     );
   }
   return errors;
+}
+
+/** Validate a JS/TS source file (or transformed module) with the same sandbox AST rules. */
+export function validateSourceCode(
+  code: string,
+  label: string,
+  sourceType: "script" | "module" = "module",
+): string[] {
+  return checkScriptAst(0, code, sourceType, label);
 }
 
 export function validateAppHtml(

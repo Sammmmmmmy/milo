@@ -899,6 +899,7 @@ export default function BuilderClient({
               <CodeViewer
                 key={selectedVersion.id}
                 html={selectedVersion.html}
+                files={selectedVersion.files}
                 schema={selectedVersion.schemaSnapshot}
                 projectName={project.name}
                 versionNumber={selectedVersion.number}

@@ -18,9 +18,16 @@ export const WORKER_TOOL_NAMES = [
   "read_project_state",
   "read_artifact",
   "read_current_app",
+  "list_files",
+  "read_file",
+  "search_files",
   "save_artifact",
   "commit_schema",
-  "write_app",
+  "write_file",
+  "edit_file",
+  "delete_file",
+  "check_app",
+  "commit_version",
   "query_app_data",
 ] as const;
 
@@ -30,9 +37,16 @@ export const LEAD_TOOL_NAMES = [
   "read_project_state",
   "read_artifact",
   "read_current_app",
+  "list_files",
+  "read_file",
+  "search_files",
   "save_artifact",
   "commit_schema",
-  "write_app",
+  "write_file",
+  "edit_file",
+  "delete_file",
+  "check_app",
+  "commit_version",
   "query_app_data",
   "spawn_worker",
 ] as const;
@@ -54,7 +68,23 @@ export const TOOL_REGISTRY: Record<ToolName, ToolMeta> = {
   read_current_app: {
     capability: "read",
     label: "Read current app",
-    description: "read the current app's complete HTML",
+    description:
+      "read the committed current version (React project files, or legacy single-file HTML for older apps)",
+  },
+  list_files: {
+    capability: "read",
+    label: "List files",
+    description: "list client source files in the current workspace (paths and sizes)",
+  },
+  read_file: {
+    capability: "read",
+    label: "Read file",
+    description: "read a file from the workspace; optional line range for large files",
+  },
+  search_files: {
+    capability: "read",
+    label: "Search files",
+    description: "search workspace file contents (literal text or regex); returns path, line and snippet",
   },
   save_artifact: {
     capability: "artifact",
@@ -66,10 +96,34 @@ export const TOOL_REGISTRY: Record<ToolName, ToolMeta> = {
     label: "Commit schema",
     description: "make additive schema changes",
   },
-  write_app: {
+  write_file: {
     capability: "app",
-    label: "Write app",
-    description: "validate and submit the complete single-file HTML; creates a new version",
+    label: "Write file",
+    description:
+      "create a new file or fully overwrite one in the workspace; use only for new files or complete rewrites",
+  },
+  edit_file: {
+    capability: "app",
+    label: "Edit file",
+    description:
+      "apply a targeted search-and-replace edit to an existing file; old_string must match exactly once",
+  },
+  delete_file: {
+    capability: "app",
+    label: "Delete file",
+    description: "delete a file from the workspace",
+  },
+  check_app: {
+    capability: "app",
+    label: "Check app",
+    description:
+      "dry-run validation and esbuild build of the workspace; returns errors without creating a version",
+  },
+  commit_version: {
+    capability: "app",
+    label: "Commit version",
+    description:
+      "validate, build and commit the workspace as an immutable version (does not publish the public link)",
   },
   query_app_data: {
     capability: "data",

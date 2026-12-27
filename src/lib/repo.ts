@@ -96,6 +96,10 @@ function mapVersion(row: Record<string, unknown>): Version {
     projectId: String(row.projectId),
     number: Number(row.number),
     html: String(row.html),
+    files:
+      row.files && typeof row.files === "object" && !Array.isArray(row.files)
+        ? (row.files as Record<string, string>)
+        : null,
     schemaSnapshot: (row.schemaSnapshot as SchemaSnapshot) ?? { tables: [] },
     summary: row.summary == null ? null : String(row.summary),
     parentVersionId: row.parentVersionId == null ? null : String(row.parentVersionId),
@@ -212,7 +216,7 @@ export async function getProjectMessages(projectId: string): Promise<Message[]> 
 
 export async function getProjectVersions(projectId: string): Promise<Version[]> {
   const rows = await dbQuery<Record<string, unknown>>(
-    `select id, project_id as "projectId", number, html, schema_snapshot as "schemaSnapshot",
+    `select id, project_id as "projectId", number, html, files, schema_snapshot as "schemaSnapshot",
             summary, parent_version_id as "parentVersionId", source_run_id as "sourceRunId",
             created_at as "createdAt"
      from versions where project_id = $1 order by number desc`,
@@ -226,7 +230,7 @@ export async function getVersion(
   versionId: string,
 ): Promise<Version | null> {
   const rows = await dbQuery<Record<string, unknown>>(
-    `select id, project_id as "projectId", number, html, schema_snapshot as "schemaSnapshot",
+    `select id, project_id as "projectId", number, html, files, schema_snapshot as "schemaSnapshot",
             summary, parent_version_id as "parentVersionId", source_run_id as "sourceRunId",
             created_at as "createdAt"
      from versions where project_id = $1 and id = $2`,
@@ -623,6 +627,7 @@ export async function createVersion(input: {
   projectId: string;
   runId: string | null;
   html: string;
+  files?: Record<string, string> | null;
   summary?: string | null;
 }): Promise<Version> {
   return withTransaction(async (client) => {
@@ -641,9 +646,9 @@ export async function createVersion(input: {
     const id = `ver_${randomUUID()}`;
     const summary = (input.summary || "").trim().slice(0, 2000) || null;
     const result = await client.query<Record<string, unknown>>(
-      `insert into versions (id, project_id, number, html, schema_snapshot, summary, parent_version_id, source_run_id)
-       values ($1, $2, $3, $4, $5::jsonb, $6, $7, $8)
-       returning id, project_id as "projectId", number, html, schema_snapshot as "schemaSnapshot",
+      `insert into versions (id, project_id, number, html, files, schema_snapshot, summary, parent_version_id, source_run_id)
+       values ($1, $2, $3, $4, $5::jsonb, $6::jsonb, $7, $8, $9)
+       returning id, project_id as "projectId", number, html, files, schema_snapshot as "schemaSnapshot",
                  summary, parent_version_id as "parentVersionId", source_run_id as "sourceRunId",
                  created_at as "createdAt"`,
       [
@@ -651,6 +656,7 @@ export async function createVersion(input: {
         input.projectId,
         number,
         input.html,
+        input.files ? JSON.stringify(input.files) : null,
         JSON.stringify(project.schemaSnapshot ?? { tables: [] }),
         summary,
         project.currentVersionId,

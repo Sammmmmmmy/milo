@@ -9,19 +9,33 @@ import {
 } from "../src/lib/agent/tool-registry";
 
 const read = toolsForCapabilities(["read"]);
-assert.deepEqual(read, ["read_project_state", "read_artifact", "read_current_app"]);
+assert.deepEqual(read, [
+  "read_project_state",
+  "read_artifact",
+  "read_current_app",
+  "list_files",
+  "read_file",
+  "search_files",
+]);
 
 const readApp = toolsForCapabilities(["read", "app"]);
 assert.deepEqual(readApp, [
   "read_project_state",
   "read_artifact",
   "read_current_app",
-  "write_app",
+  "list_files",
+  "read_file",
+  "search_files",
+  "write_file",
+  "edit_file",
+  "delete_file",
+  "check_app",
+  "commit_version",
 ]);
 
 const all = toolsForCapabilities(["data", "app", "schema", "artifact", "read"]);
 assert.deepEqual(all, [...WORKER_TOOL_NAMES]);
-assert.equal(all.length, 7);
+assert.equal(all.length, 14);
 assert.ok(!all.includes("spawn_worker" as never), "workers must never receive spawn_worker");
 assert.equal(toolsForCapabilities(["read", "read"]).length, read.length, "no duplicate tools");
 assert.equal(toolsForCapabilities([]).length, 0, "empty capabilities grant no tools");
@@ -36,9 +50,16 @@ assert.deepEqual([...LEAD_TOOL_NAMES], [
   "read_project_state",
   "read_artifact",
   "read_current_app",
+  "list_files",
+  "read_file",
+  "search_files",
   "save_artifact",
   "commit_schema",
-  "write_app",
+  "write_file",
+  "edit_file",
+  "delete_file",
+  "check_app",
+  "commit_version",
   "query_app_data",
   "spawn_worker",
 ]);
@@ -50,11 +71,15 @@ for (const name of LEAD_TOOL_NAMES) {
   assert.ok(name in TOOL_REGISTRY, `${name} must exist in the registry`);
 }
 
-assert.equal(isWorkerToolName("write_app"), true);
+assert.equal(isWorkerToolName("write_file"), true);
+assert.equal(isWorkerToolName("write_app" as never), false);
 assert.equal(isWorkerToolName("spawn_worker"), false);
-assert.equal(WORKER_TOOL_NAMES.length, 7);
-assert.equal(LEAD_TOOL_NAMES.length, 8);
-assert.equal(Object.keys(TOOL_REGISTRY).length, 8);
+assert.equal(WORKER_TOOL_NAMES.length, 14);
+assert.equal(LEAD_TOOL_NAMES.length, 15);
+assert.equal(Object.keys(TOOL_REGISTRY).length, 15);
+for (const capability of ["write_file", "edit_file", "delete_file", "check_app", "commit_version"]) {
+  assert.ok(toolsForCapabilities(["app"]).includes(capability as never), `${capability} must be app-scoped`);
+}
 
 console.log("tool allowlist checks passed:", {
   workerTools: WORKER_TOOL_NAMES.length,
