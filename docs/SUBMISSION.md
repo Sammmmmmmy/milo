@@ -169,6 +169,7 @@ Postgres
 - 真实生成：Team Polls 从 v1 到 v8，包含 schema、投票数据、版本、发布与回滚验证；当前版本 v8，已发布 v6。
 - 动态 Agent：真实双 worker run（Pink Theme UI Worker → English Localization Worker）；v4/v5 动态角色与工具；图片问答 Lead 直接处理（0 worker）。
 - 新对话区：真实 v8 run 与一次临时新应用 live run 验证通过（运行中橙色状态点、成功后自动折叠、版本卡、预览、工作流 Milo 节点、中英文）；临时项目已清理。
+- 语言一致性：真实两轮验证（新应用 + 审查编辑）中 worker 角色名为「阅读清单应用构建者」「阅读清单代码审查与修复师」，objective、instructions、worker 总结、版本摘要与 Milo 旁白全部为中文；技术标识符保持英文；临时项目已清理。
 - 时序时间线 + 过程旁白：真实书签编辑 run（95s，2 worker）验证 4 条 Milo 旁白（读取状态前、读产物前、委派前、worker 回传后）与 2 次委派交错；UI 按真实顺序渲染、worker 名字与正文对齐、旧 run 可回放、直接处理显示 `Milo 直接回答`；mock 播放与真实 run 均验证；临时项目已清理。
 - 执行过程滚动：Team Polls 内容 873px / 视口 420px，滚动到底渐变消失；电影项目 736px / 420px；版本 v3 完整摘要正常展示。
 - 工作流画布：3 节点、2 条边（Milo → Pink → English），自动跟随、run 切换、节点详情正常。

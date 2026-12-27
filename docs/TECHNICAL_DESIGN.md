@@ -228,6 +228,7 @@ DeepSeek API（deepseek-v4-pro / deepseek-flash）
 
 - 构建台：左侧 chat；右侧 Preview / Code / Data / Versions / Workflow 面板。
 - **对话区（2026-12-27 时间线版，当前）**：最新一轮按“用户消息 → Milo 回复”组织；顶部大号 `Milo`（无圆点，字号最大）下方是可折叠的「查看/收起执行过程」（裸箭头 icon + 状态点 + 耗时；与 Milo 左对齐、不缩进；无 worker 数量、无工作流入口）；默认折叠，只展示 Milo 对话框 + 内嵌版本卡。展开后只有内容区缩进，按真实事件顺序渲染：`Milo`（旁白 + 工具动作）→ `worker`（名字与正文左对齐、状态点 + `WORKER` 小标识；目标/执行/总结；`完成 · 回到 Milo` / `失败 · 回到 Milo`）→ `Milo` 回来 → 下一个 worker → `Milo 汇总并回复`；0 worker 的 run 显示 `Milo 直接回答`。旧 run 按事件顺序回放但没有旁白；不使用 worker 卡片、tabs、capability 列表或「串行」文字。
+- **语言一致性（2026-12-27，当前）**：Lead prompt 要求旁白、最终回复、worker roleTitle/objective/instructions 使用用户语言，并要求 worker 的 artifact、过程总结、最终回复跟随用户语言；worker prompt 明确 brief 为其他语言时也用用户语言回复；技术标识符保留英文。真实书签应用与审查编辑两轮验证中文一致；临时项目已清理。
 - **Milo 过程旁白（2026-12-27，当前）**：Lead 的 `onLanguageModelCallEnd` 在模型响应返回后、工具执行前读取 `content` 里的 text 与 tool-call part，把含工具调用的中间文本以 `lead_note` 事件持久化（不包含最终回复）；`RunExecution` 将 `lead_note` 与 `lead_tool` 按事件顺序合并在同一个 Milo 时间线 item 中，因此读取后、委派前的话会出现在正确位置。Prompt 要求每次工具调用前用一句自然语言说明在做什么/为什么；读状态或 artifact 时先单独读，再说一句再委派。不是工具、不改工具集、不展示隐藏 CoT；旧 run 不会补；直接回答且无工具调用时没有旁白。
 - 结果预览：该 run 创建的最高版本以现有版本卡展示在 Milo 对话框内（版本号、真实版本摘要、字节数、预览）；不展示 v7 → v8 链；点击预览切到右侧预览面板。
 - 旧版 Working Process（Lead 编排 + worker lane/卡片）已移除；旧版全屏工作流页与聊天区工作流入口已移除。工作流画布仍按 Milo → worker 1 → worker 2 串行链展示（边标「创建」/「串行」）；当前单写者仍顺序执行（最多 3 worker），不做并行调度。
