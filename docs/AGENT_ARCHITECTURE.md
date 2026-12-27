@@ -133,7 +133,7 @@
 
 - `write_app`、`commit_schema` 属于写能力；**同一时间只允许一个 worker 拥有/使用写能力**。
 - 默认串行：Lead 等一个 worker 结束再创建下一个；不允许两个 worker 同时写代码或改 schema。
-- 只读 worker 理论上可以并行，但 P0 不做；避免上下文协调问题。等 P0 稳定后再加只读并行。
+- 历史设计：只读 worker 理论上可并行，P0 先不做；**当前已实现只读并行**（read/artifact/data 无项目锁，可在同一 step 并发；writer 仍串行）。
 - Worker 不能创建 worker（最大深度 1）；后续如果加，必须有限制与审批。
 - 这借鉴 Cognition 的结论：多 agent 只有在写操作单线程、其他 agent 主要贡献 intelligence 时才更稳；也契合 Anthropic 对 coding 任务共享上下文的警告。
 

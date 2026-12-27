@@ -107,7 +107,7 @@ function ToolLine({ label }: { label: string }) {
 
 type MiloEntry =
   | { kind: "note"; key: string; text: string }
-  | { kind: "tool"; key: string; tool: string; roleTitle: string };
+  | { kind: "tool"; key: string; tool: string; roleTitle: string; reason: string };
 
 type TimelineItem =
   | {
@@ -122,6 +122,9 @@ type TimelineItem =
       roleTitle: string;
       objective: string;
       tools: string[];
+      startIndex: number;
+      endIndex: number;
+      parallel: boolean;
     }
   | { kind: "final"; key: string; direct: boolean; edited: boolean };
 
@@ -129,6 +132,19 @@ function buildTimeline(events: UiEvent[], tasks: UiTask[], showFinal: boolean): 
   const taskById = new Map(tasks.map((task) => [task.id, task]));
   const items: TimelineItem[] = [];
   let currentMilo: Extract<TimelineItem, { kind: "milo" }> | null = null;
+
+  // Parallel spawn_worker calls can be emitted back-to-back before either
+  // worker_started event. Match the Nth spawn with the Nth worker_started so
+  // each delegation line gets the right role/reason regardless of interleaving.
+  const spawnIndexByKey = new Map<string, number>();
+  const startedWorkers: UiEvent[] = [];
+  for (const event of events) {
+    if (event.type === "lead_tool" && asString(event.toolName) === "spawn_worker") {
+      spawnIndexByKey.set(event.key, spawnIndexByKey.size);
+    } else if (event.type === "worker_started") {
+      startedWorkers.push(event);
+    }
+  }
 
   for (let index = 0; index < events.length; index += 1) {
     const event = events[index];
@@ -144,21 +160,21 @@ function buildTimeline(events: UiEvent[], tasks: UiTask[], showFinal: boolean): 
     } else if (event.type === "lead_tool") {
       const tool = asString(event.toolName) || "a tool";
       let roleTitle = "";
+      let reason = "";
       if (tool === "spawn_worker") {
-        for (let next = index + 1; next < events.length; next += 1) {
-          if (events[next].type === "worker_started") {
-            const taskId = asString(events[next].taskId);
-            roleTitle = taskById.get(taskId)?.roleTitle || asString(events[next].roleTitle);
-            break;
-          }
-          if (events[next].type === "lead_tool" || events[next].type === "lead_step") break;
+        const spawnIndex = spawnIndexByKey.get(event.key);
+        const started = spawnIndex === undefined ? undefined : startedWorkers[spawnIndex];
+        if (started) {
+          const taskId = asString(started.taskId);
+          roleTitle = taskById.get(taskId)?.roleTitle || asString(started.roleTitle);
+          reason = asString(started.reason);
         }
       }
       if (!currentMilo) {
         currentMilo = { kind: "milo", key: `milo-${event.key}`, entries: [] };
         items.push(currentMilo);
       }
-      currentMilo.entries.push({ kind: "tool", key: event.key, tool, roleTitle });
+      currentMilo.entries.push({ kind: "tool", key: event.key, tool, roleTitle, reason });
     } else if (event.type === "worker_started") {
       const taskId = asString(event.taskId);
       const task = taskById.get(taskId);
@@ -169,8 +185,18 @@ function buildTimeline(events: UiEvent[], tasks: UiTask[], showFinal: boolean): 
         roleTitle: task?.roleTitle || asString(event.roleTitle),
         objective: task?.objective || asString(event.objective),
         tools: [],
+        startIndex: index,
+        endIndex: events.length,
+        parallel: false,
       });
       currentMilo = null;
+    } else if (event.type === "worker_finished") {
+      const taskId = asString(event.taskId);
+      const worker = items.find(
+        (item): item is Extract<TimelineItem, { kind: "worker" }> =>
+          item.kind === "worker" && item.taskId === taskId,
+      );
+      if (worker) worker.endIndex = index;
     } else if (event.type === "worker_tool") {
       const taskId = asString(event.taskId);
       const worker = items.find(
@@ -178,6 +204,20 @@ function buildTimeline(events: UiEvent[], tasks: UiTask[], showFinal: boolean): 
           item.kind === "worker" && item.taskId === taskId,
       );
       if (worker) worker.tools.push(asString(event.toolName) || "a tool");
+    }
+  }
+
+  const workers = items.filter(
+    (item): item is Extract<TimelineItem, { kind: "worker" }> => item.kind === "worker",
+  );
+  for (let i = 0; i < workers.length; i += 1) {
+    for (let j = i + 1; j < workers.length; j += 1) {
+      const a = workers[i];
+      const b = workers[j];
+      if (a.startIndex < b.endIndex && b.startIndex < a.endIndex) {
+        a.parallel = true;
+        b.parallel = true;
+      }
     }
   }
 
@@ -383,6 +423,9 @@ export default function RunExecution({
                                           : t(toolLabelKey(entry.tool))
                                       }
                                     />
+                                    {entry.reason ? (
+                                      <span className="run-tl-reason">— {entry.reason}</span>
+                                    ) : null}
                                   </div>
                                 ),
                               )}
@@ -404,6 +447,9 @@ export default function RunExecution({
                               <span className="run-worker-role">{role}</span>
                               <StatusDot status={workerStatus} label={statusLabel(workerStatus)} />
                               <span className="run-tl-kind">{t("worker")}</span>
+                              {item.parallel ? (
+                                <span className="run-tl-parallel">{t("Parallel")}</span>
+                              ) : null}
                             </div>
 
                             {objective ? (

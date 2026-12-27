@@ -456,17 +456,21 @@ export async function failRun(runId: string, errorMessage: string): Promise<void
 export async function createTask(input: {
   runId: string;
   projectId: string;
+  taskIndex?: number;
   roleTitle: string;
   capabilities: Capability[];
   workerSpec: WorkerSpec;
 }): Promise<string> {
   const id = `task_${randomUUID()}`;
   await withTransaction(async (client) => {
-    const result = await client.query<{ next: number }>(
-      `select coalesce(max(task_index), -1) + 1 as next from agent_tasks where run_id = $1`,
-      [input.runId],
-    );
-    const taskIndex = Number(result.rows[0]?.next ?? 0);
+    let taskIndex = input.taskIndex;
+    if (taskIndex === undefined) {
+      const result = await client.query<{ next: number }>(
+        `select coalesce(max(task_index), -1) + 1 as next from agent_tasks where run_id = $1`,
+        [input.runId],
+      );
+      taskIndex = Number(result.rows[0]?.next ?? 0);
+    }
     await client.query(
       `insert into agent_tasks (id, run_id, project_id, task_index, role_title, capabilities, worker_spec, status)
        values ($1, $2, $3, $4, $5, $6::jsonb, $7::jsonb, 'running')`,
@@ -520,20 +524,21 @@ export async function insertAgentEvent(input: {
 export async function saveArtifact(input: {
   projectId: string;
   runId: string;
-  taskId: string;
+  taskId?: string;
   kind: string;
   content: string;
 }): Promise<Artifact> {
   const id = `art_${randomUUID()}`;
+  const taskId = input.taskId ?? null;
   await dbQuery(
     `insert into artifacts (id, project_id, run_id, task_id, kind, content) values ($1, $2, $3, $4, $5, $6)`,
-    [id, input.projectId, input.runId, input.taskId, input.kind, input.content],
+    [id, input.projectId, input.runId, taskId, input.kind, input.content],
   );
   return {
     id,
     projectId: input.projectId,
     runId: input.runId,
-    taskId: input.taskId,
+    taskId,
     kind: input.kind,
     content: input.content,
     createdAt: new Date().toISOString(),

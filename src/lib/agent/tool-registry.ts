@@ -5,7 +5,7 @@ import type { Capability } from "../types";
  *
  * - Worker tool access is derived from capabilities (least privilege).
  * - Milo (main conversation agent) uses LEAD_TOOL_NAMES (player-coach:
- *   full builder + orchestration, no artifact writing).
+ *   full read/write/artifact tools + orchestration).
  * - Worker tools can never include spawn_worker (depth 1).
  */
 type ToolMeta = {
@@ -30,6 +30,7 @@ export const LEAD_TOOL_NAMES = [
   "read_project_state",
   "read_artifact",
   "read_current_app",
+  "save_artifact",
   "commit_schema",
   "write_app",
   "query_app_data",

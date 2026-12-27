@@ -15,6 +15,7 @@ export type WorkerSpec = {
   objective: string;
   instructions: string;
   capabilities: Capability[];
+  reason?: string;
   inputArtifactIds?: string[];
   includeCurrentApp?: boolean;
   modelProfile?: ModelProfile;

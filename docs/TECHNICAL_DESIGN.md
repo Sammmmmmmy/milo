@@ -152,8 +152,10 @@ DeepSeek API（deepseek-v4-pro / deepseek-flash）
   | schema | commit_schema（只增校验） |
   | app | write_app（结构校验 + 建版本） |
   | data | query_app_data（只读，P1） |
-- **工具白名单单一来源**：`src/lib/agent/tool-registry.ts` 定义 `TOOL_REGISTRY`（capability/label/description）、`CAPABILITY_TOOLS`（从 registry 派生）、`LEAD_TOOL_NAMES`；worker 工具工厂 map 由 TypeScript 保证每个 worker 工具都有实现；worker prompt 的 requiredTools、Lead prompt 工具清单、`tool-labels` 均由 registry 派生；`pnpm test:allowlist` 断言白名单。
-- **统一写入流水线 + 单写者**：`makeCommitSchemaTool` / `makeWriteAppTool` 由 Lead 与 worker 共用；Lead 调用时带项目锁，worker 在 spawn 的项目锁内；同一时刻只有一个写入者，默认串行，P0 不做并行写。
+- **只读并行 + reason + save_artifact（2026-12-27，当前）**：只读 worker（无 app/schema）不拿项目锁，可在同一 step 并发；writer 仍走锁；`spawn_worker.reason` 显示；`save_artifact` 加入 Milo 白名单；时间线给并发 worker 标 `并行`，按 spawn 顺序匹配 worker_started。真实并行审查 run：两个 worker 11.12s 同时开始、33.48s / 39.23s 分别结束；Milo 直接 save_artifact 验证；工作流画布暂不表达并发。
+- **工具白名单单一来源**：`src/lib/agent/tool-registry.ts` 定义 `TOOL_REGISTRY`（capability/label/description）、`CAPABILITY_TOOLS`（从 registry 派生）、`LEAD_TOOL_NAMES`（8 个，含 `save_artifact` / `query_app_data`）；worker 工具工厂 map 由 TypeScript 保证每个 worker 工具都有实现；worker prompt 的 requiredTools、Lead prompt 工具清单、`tool-labels` 均由 registry 派生；`pnpm test:allowlist` 断言白名单。
+- **统一写入流水线 + 写者串行**：`makeCommitSchemaTool` / `makeWriteAppTool` 由 Lead 与 worker 共用；Lead 调用时带项目锁；writer worker（app/schema）在 spawn 的项目锁内；只读 worker 不拿项目锁、可在同一 step 并发（Lead `toolCallConcurrency: 3`）；同一时刻只有一个写入者，不做并行写/冲突合并。
+- **委派 reason**：`spawn_worker.reason` 写入 `worker_started` 事件并显示在 `委派给 X — 原因`；只读并行时按 spawn 顺序匹配 `worker_started`，避免连续 spawn 导致角色/reason 错位。
 - **上下文隔离**：worker 只看「平台安全提示 + WorkerSpec 指令 + 项目快照 + 显式传入的 artifact」，不含完整聊天史。
 - **预算**：Milo 最多 3 workers、8 steps、输出 16k；每个 worker ≤10 steps、输出 16k；run ≤300s；DeepSeek thinking 关闭（已验证）。
 - **流式**：`agent.stream()` + `createAgentUIStreamResponse`/`pipeAgentUIStreamToResponse` 输出 UI 事件；`agent_events` 落库供回放。

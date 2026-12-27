@@ -389,9 +389,22 @@ details.worker-summary[open] > summary::before {
 }
 .run-tl-action {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 6px;
+  gap: 4px 6px;
   padding: 3px 0;
+}
+.run-tl-reason {
+  font-size: 10px;
+  font-weight: 500;
+  color: #94a3b8;
+}
+.run-tl-parallel {
+  font-size: 8px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: #7c3aed;
 }
 .run-tl-note-text {
   margin: 2px 0 1px;

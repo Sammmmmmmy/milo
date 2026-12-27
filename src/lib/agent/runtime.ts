@@ -30,6 +30,7 @@ import {
 import {
   CAPABILITIES,
   type Capability,
+  type Artifact,
   type Message,
   type MessageImage,
   type Project,
@@ -226,10 +227,13 @@ How to choose between working directly and delegating:
   * most new apps: default to a builder worker; it gets a fresh context and a focused brief;
   * large or structural rewrites, multi-section builds, risky schema work, or multi-step implementation;
   * deep code audit / verification / research whose verbose output you do not need in the main conversation;
-  * multiple independent workstreams (for example visual redesign + localization, inspect + fix, plan + build);
+  * multiple independent workstreams (for example visual redesign + localization, inspect + fix, plan + build); read-only investigations can run in parallel when spawned together;
   * whenever a separate planning or audit artifact would help.
 - Do not delegate a small edit you can do yourself; do not do a large build yourself when a focused worker would do better.
 - If it is unclear whether the user wants a question answered or a change made, ask one short clarifying question before acting.
+- When you call spawn_worker, include a short user-facing reason: why this task needs a worker (for example "needs schema changes", "large build", "deep audit", "independent investigation"). It is shown next to the delegation line.
+- Parallel read-only work: when you need several independent investigations or audits that do not change the app or schema, spawn those read-only workers in the same step (multiple spawn_worker calls together). The runtime runs independent tool calls concurrently. Writer workers (app/schema) and your own write_app/commit_schema calls are serialized as single writer. Never exceed 3 active workers.
+- You may call save_artifact before delegating to leave a brief plan/requirements note for workers; pass its artifact id via inputArtifactIds.
 - Workers cannot create other workers. You remain responsible for reviewing their results and for the final reply.
 
 Platform constraints:
@@ -241,8 +245,8 @@ Platform constraints:
   }
 - Worker capabilities: read (project state + artifacts + current app), artifact (save PRD/notes), schema (additive schema changes), app (validate and submit HTML/version), data (read-only data query).
 - Per-browser behavior (such as one vote per poll per browser) is supported through window.Molecule.visitorId; workers know how to use it. There is no login/account system, and workers must not invent users/teams/device tables.
-- Single writer: you and workers write one at a time. Do not create parallel writer workers.
-- Use at most 3 workers for a request; usually 1 is enough. Split into 2–3 workers only for independent workstreams; a planning/audit worker with ["read","artifact"] is optional for complex builds; pass its artifact IDs to the builder via inputArtifactIds.
+- Single writer: app/schema writes are serialized across you and writer workers; read-only workers (read / artifact / data) may run in parallel. Do not create parallel writer workers.
+- Use at most 3 active workers for a request; usually 1 is enough. Read-only investigations may run in parallel; writer workers stay serial. A planning/audit worker with ["read","artifact"] is optional for complex builds; pass its artifact IDs to the builder via inputArtifactIds.
 - If a worker returns ok=false (for example, it has app capability but produced no version), you may retry once with specific feedback. Then report the failure honestly.
 - The conversation is provided as chat messages. Use it and the project state below for context; image attachments are included in those messages.
 
@@ -479,6 +483,42 @@ function makeWriteAppTool(
   });
 }
 
+function makeSaveArtifactTool(
+  projectId: string,
+  runId: string,
+  emit: AgentEventEmitter,
+  options: { taskId?: string; onArtifact?: (artifact: Artifact) => void } = {},
+) {
+  return tool({
+    description: TOOL_REGISTRY.save_artifact.description,
+    inputSchema: z.object({
+      kind: z.string().min(1).max(40),
+      content: z.string().min(1).max(60000),
+    }),
+    execute: async ({ kind, content }) => {
+      try {
+        const artifact = await saveArtifact({
+          projectId,
+          runId,
+          taskId: options.taskId,
+          kind,
+          content,
+        });
+        options.onArtifact?.(artifact);
+        await emit({
+          type: "artifact_saved",
+          taskId: options.taskId,
+          artifactId: artifact.id,
+          kind: artifact.kind,
+        });
+        return { ok: true, artifactId: artifact.id, kind: artifact.kind };
+      } catch (error) {
+        return { ok: false, error: error instanceof Error ? error.message : String(error) };
+      }
+    },
+  });
+}
+
 function makeQueryAppDataTool(projectId: string) {
   return tool({
     description: TOOL_REGISTRY.query_app_data.description,
@@ -515,33 +555,38 @@ export async function executeAgentRun(
 
     const spawnWorker = tool({
       description:
-        "Create a fresh worker agent for a focused task. Generates a dynamic role; the worker gets only the capabilities you grant. Workers run one at a time in this runtime.",
+        "Create a fresh worker agent with a focused brief and least-privilege capabilities. Read-only workers (no app/schema capability) can run concurrently when spawned together in one step; writer workers (app/schema) are serialized. Workers cannot create other workers.",
       inputSchema: z.object({
         roleTitle: z.string().min(1).max(80),
         objective: z.string().min(1).max(1200),
         instructions: z.string().min(1).max(6000),
         capabilities: z.array(z.enum(CAPABILITIES)).min(1).max(5),
+        reason: z.string().min(1).max(240).optional(),
         inputArtifactIds: z.array(z.string()).max(10).optional(),
         includeCurrentApp: z.boolean().optional(),
         modelProfile: z.enum(["fast", "quality"]).optional(),
       }),
       execute: async (args) => {
-        return withProjectLock(projectId, async () => {
-          if (workersStarted >= 3) {
-            return { ok: false, error: "Worker limit reached (max 3 workers per run)." };
-          }
-          workersStarted += 1;
+        if (workersStarted >= 3) {
+          return { ok: false, error: "Worker limit reached (max 3 workers per run)." };
+        }
+        const taskIndex = workersStarted;
+        workersStarted += 1;
 
-          const spec: WorkerSpec = {
-            roleTitle: args.roleTitle,
-            objective: args.objective,
-            instructions: args.instructions,
-            capabilities: args.capabilities as Capability[],
-            inputArtifactIds: args.inputArtifactIds,
-            includeCurrentApp: args.includeCurrentApp,
-            modelProfile: args.modelProfile,
-          };
+        const spec: WorkerSpec = {
+          roleTitle: args.roleTitle,
+          objective: args.objective,
+          instructions: args.instructions,
+          capabilities: args.capabilities as Capability[],
+          reason: args.reason,
+          inputArtifactIds: args.inputArtifactIds,
+          includeCurrentApp: args.includeCurrentApp,
+          modelProfile: args.modelProfile,
+        };
+        const needsWriteLock =
+          spec.capabilities.includes("app") || spec.capabilities.includes("schema");
 
+        const runWorker = async () => {
           const artifactContents: Array<{ kind: string; id: string; content: string }> = [];
           for (const artifactId of spec.inputArtifactIds ?? []) {
             const artifact = await getArtifact(projectId, artifactId);
@@ -554,6 +599,7 @@ export async function executeAgentRun(
           const taskId = await createTask({
             runId,
             projectId,
+            taskIndex,
             roleTitle: spec.roleTitle,
             capabilities: spec.capabilities,
             workerSpec: spec,
@@ -565,6 +611,7 @@ export async function executeAgentRun(
             roleTitle: spec.roleTitle,
             capabilities: spec.capabilities,
             objective: spec.objective,
+            reason: spec.reason,
           });
 
           const versionTracker: { value: Version | null } = { value: null };
@@ -588,29 +635,10 @@ export async function executeAgentRun(
               read_artifact: () => makeReadArtifactTool(projectId),
               read_current_app: () => makeReadCurrentAppTool(projectId),
               save_artifact: () =>
-                tool({
-                  description: TOOL_REGISTRY.save_artifact.description,
-                  inputSchema: z.object({
-                    kind: z.string().min(1).max(40),
-                    content: z.string().min(1).max(60000),
-                  }),
-                  execute: async ({ kind, content }) => {
-                    const artifact = await saveArtifact({
-                      projectId,
-                      runId,
-                      taskId,
-                      kind,
-                      content,
-                    });
-                    producedArtifacts.push({ id: artifact.id, kind: artifact.kind });
-                    await emit({
-                      type: "artifact_saved",
-                      taskId,
-                      artifactId: artifact.id,
-                      kind: artifact.kind,
-                    });
-                    return { ok: true, artifactId: artifact.id, kind: artifact.kind };
-                  },
+                makeSaveArtifactTool(projectId, runId, emit, {
+                  taskId,
+                  onArtifact: (artifact) =>
+                    producedArtifacts.push({ id: artifact.id, kind: artifact.kind }),
                 }),
               commit_schema: () => makeCommitSchemaTool(projectId, emit, { taskId }),
               write_app: () =>
@@ -733,7 +761,8 @@ export async function executeAgentRun(
             });
             return { ok: false, error: message, taskId, roleTitle: spec.roleTitle };
           }
-        });
+        };
+        return needsWriteLock ? withProjectLock(projectId, runWorker) : runWorker();
       },
     });
 
@@ -741,6 +770,7 @@ export async function executeAgentRun(
       read_project_state: () => makeReadProjectStateTool(projectId),
       read_artifact: () => makeReadArtifactTool(projectId),
       read_current_app: () => makeReadCurrentAppTool(projectId),
+      save_artifact: () => makeSaveArtifactTool(projectId, runId, emit),
       commit_schema: () => makeCommitSchemaTool(projectId, emit, { lock: true }),
       write_app: () => makeWriteAppTool(projectId, runId, emit, { lock: true }),
       query_app_data: () => makeQueryAppDataTool(projectId),
@@ -762,7 +792,7 @@ export async function executeAgentRun(
       tools: leadTools,
       stopWhen: isStepCount(8),
       maxOutputTokens: 16000,
-      toolCallConcurrency: 1,
+      toolCallConcurrency: 3,
       providerOptions: DEEPSEEK_PROVIDER_OPTIONS as never,
       onStepStart: (event: { steps?: readonly unknown[] }) => {
         void emit({

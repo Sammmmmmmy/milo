@@ -58,6 +58,7 @@ const zh: Record<string, string> = {
   "Hide execution": "收起执行过程",
   "Delegate to {role}": "委派给 {role}",
   "Summarized and replied": "汇总并回复",
+  Parallel: "并行",
   "Edited and replied": "直接修改并回复",
   "Done · back to Milo": "完成 · 回到 Milo",
   "Failed · back to Milo": "失败 · 回到 Milo",

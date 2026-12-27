@@ -60,8 +60,8 @@ Postgres
 
 - **Milo = 主对话 Agent / player-coach**：既能直接做事，也能委派。工具：
   - `read_project_state` / `read_artifact` / `read_current_app`
-  - `commit_schema`（只增 schema）/ `write_app`（校验并创建版本）
-  - `query_app_data`（只读数据查询）/ `spawn_worker`
+  - `save_artifact`（给 worker 留计划/需求）/ `commit_schema`（只增 schema）/ `write_app`（校验并创建版本）
+  - `query_app_data`（只读数据查询）/ `spawn_worker`（带 `reason`，支持只读并行）
 - **Worker = fresh context 专家**：`roleTitle`、`objective`、`instructions`、`capabilities`、`modelProfile`、`includeCurrentApp` 由 Milo 在 `spawn_worker` 时生成，保存在 `agent_tasks.worker_spec`；**代码里没有固定角色名单**。worker 只拿到自己的能力对应的工具、自己的任务说明、项目状态和显式传入的 artifact，不继承完整聊天记录；worker 不能再创建 worker。
 - **能力白名单**：
   - `read`：项目状态、artifact、当前应用 HTML
@@ -77,11 +77,12 @@ Postgres
   | 大多数新应用 | 默认委派 builder worker | fresh context + 专属 brief，生成质量更稳 |
   | 大改 / 重构 / 多区块构建 / 多步实现 | 委派 worker | 任务大，fresh context 与聚焦角色更合适 |
   | 深度代码审查 / 研究 / 长输出 / 需要 artifact | 委派 worker（read/artifact） | 上下文隔离，只回传摘要/artifact |
-  | 多个独立工作流（视觉 + 本地化、审查 + 修复、规划 + 实现） | 2–3 个串行 worker | 独立职责；当前单写者串行，最多 3 个 |
+  | 多个独立工作流（视觉 + 本地化、审查 + 修复、规划 + 实现） | 2–3 个 worker；只读调查可并行，写者串行 | 独立职责；写者单写者，最多 3 个 active |
   | 请求意图模糊（问题还是修改） | 先问一句澄清 | 避免猜错方向 |
-- **工具白名单单一来源**：`src/lib/agent/tool-registry.ts` 定义 `CAPABILITY_TOOLS`、`LEAD_TOOL_NAMES`、`TOOL_REGISTRY`；worker 的工具集由 capabilities 派生，prompt 声明、UI 标签也从 registry 取；worker 永不包含 `spawn_worker`；Milo 工具集是显式白名单。`pnpm test:allowlist` 断言：read=3、read+app=4、全能力=7、worker 无 `spawn_worker`、Milo 7 个工具且不含 `save_artifact`。
+- **工具白名单单一来源**：`src/lib/agent/tool-registry.ts` 定义 `CAPABILITY_TOOLS`、`LEAD_TOOL_NAMES`、`TOOL_REGISTRY`；worker 的工具集由 capabilities 派生，prompt 声明、UI 标签也从 registry 取；worker 永不包含 `spawn_worker`；Milo 工具集是显式白名单（8 个，含 `save_artifact`、`query_app_data`）。`pnpm test:allowlist` 断言：read=3、read+app=4、全能力=7、worker 无 `spawn_worker`、Milo 8 个工具。
+- **只读并行 + 委派 reason**：只读 worker（read / artifact / data，无 app/schema）在同一 step 连续 `spawn_worker` 时可并发（Lead `toolCallConcurrency: 3`）；writer worker 与 Milo 写入仍走项目锁串行。`spawn_worker.reason` 在 `委派给 X — 原因` 中显示；时间线给并发 worker 标 `并行`；`save_artifact` 也可由 Milo 调用，用来给 worker 留 artifact。工作流画布仍按任务序号画成链，尚未表达并发。
 - **统一写入流水线**：Milo 和 worker 的 `commit_schema` / `write_app` 来自同一套共享工厂，共用 parse5 + acorn 校验、版本创建、单写者锁、`version_created` / `schema_committed` 事件；Lead 直接写不能绕过校验。worker 仍按 capabilities 最小授权。
-- **默认串行单写者**：同一时刻只有一个写入者；Milo 与 worker 都通过项目锁串行化，最多 3 个 worker；当前不做并行调度和冲突合并。
+- **写者串行、只读并行**：同一时刻只有一个写入者（Milo + writer worker 通过项目锁串行）；只读 worker 可在同一 step 并发（最多 3 个 active）；不做并行写 / 冲突合并。
 
 ### 2.3 生成应用与真实数据
 
@@ -133,7 +134,7 @@ Postgres
 | 取舍 | 原因 |
 |---|---|
 | 不做登录 / 多用户 | 需求明确无需注册；按单用户 Demo 取舍，所有项目和数据共享；`visitorId` 只用于每浏览器一票，不是鉴权 |
-| 串行单写者，不做并行 | 生成应用和 schema 只有一份，并行写需要锁、合并和冲突回滚；串行更容易保证结果一致，也更符合多数请求只 1–2 个 worker 的实际 |
+| 写者串行、只读并行 | 生成应用和 schema 只有一份，并行写需要锁、合并和冲突回滚；只读调查可安全并发；writer 仍单写者串行 |
 | 单文件 HTML，不做文件 bundle | 生成、预览、版本、公开页、沙箱和回滚都更简单可靠；Code 视图只是虚拟拆分 |
 | schema 只增不改 | 避免生成应用的数据结构被破坏；最多 4 表 / 8 列，覆盖常见小应用 |
 | 主对话 + 受限专家 worker | 参考 Claude Code：主对话有完整 builder 工具，小改自己做；worker 用于上下文隔离、长输出、独立工作流与专项 brief，而不是替主对话补能力；两边共用校验/版本/锁 |
@@ -174,7 +175,8 @@ Postgres
 - ❌ **没有自动化测试套件**：目前是 `pnpm build`、`tsc`、脚本 + 手动 Puppeteer 验证；`pnpm lint` 仍有 3 个既有错误（AppFrame / WorkflowCanvas / runtime），不阻塞构建，但不够干净。
 - ❌ **无重试 / 取消按钮**：run 失败后需要重新发送；没有取消运行；错误信息没有分类和用户友好翻译。
 - ❌ **无多用户 / 权限 / 限流 / 成本上限**：任何人拿到构建台地址都能触发模型调用和修改项目；公开部署前建议加访问限制和配额。
-- ❌ **不支持并行 worker**：串行是刻意取舍；没有乐观锁 / 合并 / 冲突回滚。
+- ⚠️ **只读并行，不做并行写**：只读 worker 可并发；writer 仍串行，没有乐观锁 / 分支合并 / 冲突回滚；工作流画布尚未可视化并发（时间线有 `并行` 标记）。
+- ⚠️ **委派 reason 由模型填写**：prompt 要求每次 `spawn_worker` 带一句话 reason，但 schema 为可选（避免模型漏填时直接失败）；偶尔可能缺失。
 - ❌ **生成应用限制**：单文件 HTML、无外部网络/资源、schema 只增、最多 4 表/8 列、无 FK、无 AI QA；复杂应用需要多轮对话。
 - ⚠️ **直接改 vs 委派依赖模型判断**：Milo 拥有完整 builder 工具，是否直接改由 prompt 决策表 + 模型判断；新应用默认 worker、极小单表应用可直接建；模糊请求“先问一句”目前是 prompt 约束，未做强制；同一请求的拆分数可能不同。
 - ⚠️ **直接编辑的上下文成本**：Milo 直接改需要读取完整 HTML 并重新提交，token/上下文成本比 worker 高；大改仍建议委派。
@@ -191,7 +193,8 @@ Postgres
 - 本地端到端：`pnpm build` 通过；`tsc --noEmit` 通过；构建台 / 公开页 / 预览无 hydration error。
 - 真实生成：Team Polls 从 v1 到 v8，包含 schema、投票数据、版本、发布与回滚验证；当前版本 v8，已发布 v6。
 - 动态 Agent：真实双 worker run（Pink Theme UI Worker → English Localization Worker）；v4/v5 动态角色与工具；图片问答 Lead 直接处理（0 worker）。
-- 工具白名单：`pnpm test:allowlist` 通过（worker 7 工具、Milo 7 工具；worker 无 spawn_worker；read=3 / read+app=4 / 全能力=7）；真实数据问答「有多少本书」→ Milo 直接 `query_app_data`，0 worker。
+- 工具白名单：`pnpm test:allowlist` 通过（worker 7 工具、Milo 8 工具；worker 无 spawn_worker；read=3 / read+app=4 / 全能力=7）；真实数据问答「有多少本书」→ Milo 直接 `query_app_data`，0 worker。
+- 只读并行 + reason：两个只读审查 worker 在同一 step 启动（11.12s 同时 started，33.48s / 39.23s 分别 finished），时间线显示 `并行`、reason 分别对应正确；Milo 最终汇总；临时项目已清理。Milo 直接 `save_artifact` 验证成功。
 - 主对话 + 受限专家 worker：本地真实测试三种路径：
   - 改标题/副标题 → Milo 直接 `read_current_app → write_app`，0 worker，v3；
   - 加 `rating` 字段 → Milo 直接 `read_project_state → read_current_app → commit_schema → write_app`，0 worker，v4；
@@ -226,7 +229,7 @@ Postgres
 
 ### P2：更有野心的延展
 
-1. **并行 worker + 冲突处理**：并行只读 / 独立任务，写入仍单写者；乐观锁、分支、合并、冲突回滚。当前不做，因为复杂度和本次 Demo 收益不成比例。
+1. **并行写 + 冲突处理**：只读并行已支持；并行写仍不做，需要乐观锁、分支、合并、冲突回滚。
 2. **多用户 / 工作区 / 权限**：登录、团队、项目归属；当前明确是单用户、无登录假设。
 3. **生成应用部署 / 导出**：把生成应用发布到独立域名、导出多文件项目 / Git 仓库；目前是单文件 + 平台托管。
 4. **更多 Agent 能力**：Plan 卡片审批、模板、数据分析 worker、外部集成、可选 AI reviewer / 修复循环（当前明确不做 AI QA）。
@@ -235,7 +238,7 @@ Postgres
 
 ### 优先级判断
 
-当前 Demo 的核心体验和延展已经足够，**不建议继续加功能**；线上数据库与线上生成已经验证，剩下的是交付完整度：姓名确认 → GitHub public → 提交文档。P1 里最值得做的是重试/取消和错误分类；P2 的并行 worker、多用户、独立部署都应等真实需求和资源明确后再做。
+当前 Demo 的核心体验和延展已经足够，**不建议继续加功能**；线上数据库与线上生成已经验证，剩下的是交付完整度：姓名确认 → GitHub public → 提交文档。P1 里最值得做的是重试/取消和错误分类；P2 的并行写、多用户、独立部署都应等真实需求和资源明确后再做。
 
 ---
 

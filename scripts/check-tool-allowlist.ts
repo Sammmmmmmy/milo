@@ -36,13 +36,15 @@ assert.deepEqual([...LEAD_TOOL_NAMES], [
   "read_project_state",
   "read_artifact",
   "read_current_app",
+  "save_artifact",
   "commit_schema",
   "write_app",
   "query_app_data",
   "spawn_worker",
 ]);
 assert.ok(LEAD_TOOL_NAMES.includes("query_app_data"), "Milo has read-only data access");
-assert.ok(!(LEAD_TOOL_NAMES as readonly string[]).includes("save_artifact"), "artifacts stay worker-side");
+assert.ok(LEAD_TOOL_NAMES.includes("save_artifact"), "Milo can write artifacts for workers");
+assert.ok(!(LEAD_TOOL_NAMES as readonly string[]).includes("not_a_real_tool"));
 assert.equal(new Set(LEAD_TOOL_NAMES).size, LEAD_TOOL_NAMES.length, "no duplicate lead tools");
 for (const name of LEAD_TOOL_NAMES) {
   assert.ok(name in TOOL_REGISTRY, `${name} must exist in the registry`);
@@ -51,6 +53,7 @@ for (const name of LEAD_TOOL_NAMES) {
 assert.equal(isWorkerToolName("write_app"), true);
 assert.equal(isWorkerToolName("spawn_worker"), false);
 assert.equal(WORKER_TOOL_NAMES.length, 7);
+assert.equal(LEAD_TOOL_NAMES.length, 8);
 assert.equal(Object.keys(TOOL_REGISTRY).length, 8);
 
 console.log("tool allowlist checks passed:", {
