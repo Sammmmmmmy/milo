@@ -1,10 +1,10 @@
 # Milo — Atoms-style App Builder
 
-> 用自然语言描述一个应用，**Milo**（产品名，同时是固定的编排者；运行时内部角色 `Lead`）在运行时创建 worker，生成可交互、带真实 Postgres 数据的 **Vite + React 多文件项目**，并在项目内自动生成 `server/` 平台托管服务端契约；提供工作区文件工具、`check_app`、`commit_version`、版本历史、回滚和公开链接。无登录、无 AI 自检。
+> 用自然语言描述一个应用，**Milo**（产品名，同时是固定的编排者；运行时内部角色 `Lead`）在运行时创建 worker，生成可交互、带真实 Postgres 数据的 **Vite + React 多文件项目**，并在前端项目内自动生成 `src/api/` 接口层（request 函数 + 契约）；提供工作区文件工具、`check_app`、`commit_version`、版本历史、回滚和公开链接。无登录、无 AI 自检。
 
 > **品牌命名**：产品名已定为 **Milo**（曾用工作名 Molecule）；为兼容已生成应用，注入 SDK 的标识符保留 `window.Molecule.db` / `window.Molecule.visitorId`。
 
-**Status**: 已部署 Railway + Neon：https://milo-production-953e7645.up.railway.app/ ；本地预览：`http://localhost:3000`。验收示例：[私人电影节 2026](https://milo-production-953e7645.up.railway.app/p/prj_b9e6742d-3a64-4c3f-9516-c157ec6e209f)、[React 2048](https://milo-production-953e7645.up.railway.app/p/prj_1b6bd742-eb03-41c5-a46f-eee1db9425e4)。架构已升级为 **C 方案**：Milo 主对话 + 受限专家 worker；**运行级工作区 + 文件工具（list/read/search/write/edit/delete）→ `check_app` → `commit_version`**；真实 Vite + React 多文件源码 + 自动 `server/` 契约；公开发布仍由用户在 UI 点击。部署方式见 [Deploy](#deploy)。
+**Status**: 已部署 Railway + Neon：https://milo-production-953e7645.up.railway.app/ ；本地预览：`http://localhost:3000`。验收示例：[私人电影节 2026](https://milo-production-953e7645.up.railway.app/p/prj_cb47c048-835b-49ff-8b16-037ef3ea28ac)、[React 2048](https://milo-production-953e7645.up.railway.app/p/prj_12a45be7-7139-4bfe-acbc-e0dc055fe14b)。架构已升级为 **C 方案**：Milo 主对话 + 受限专家 worker；**运行级工作区 + 文件工具（list/read/search/write/edit/delete）→ `check_app` → `commit_version`**；真实 Vite + React 多文件源码（`app/frontend/`）+ 自动生成的 `src/api/` 接口层；公开发布仍由用户在 UI 点击。部署方式见 [Deploy](#deploy)。
 
 ![Milo home: minimal Next.js-style landing](spikes/screenshots/final-home-milo-zh.png)
 
@@ -41,9 +41,9 @@
 - **C 工具集（15 / 14）**：Milo：`read_project_state / read_artifact / read_current_app / list_files / read_file / search_files / write_file / edit_file / delete_file / check_app / commit_version / save_artifact / commit_schema / query_app_data / spawn_worker`；worker 按 capabilities 派生（read 6 / artifact 1 / schema 1 / app 5 / data 1 = 14），永不含 `spawn_worker`。`pnpm test:allowlist` 断言 Milo 15、worker 14、read=6、read+app=11、全能力=14。
 - **工作区 + 显式版本**：运行从当前版本初始化 staging workspace；`write_file` 新建/完整重写，`edit_file` 用 SEARCH/REPLACE（`old_string` 必须唯一匹配），`delete_file` 删除；`check_app` 校验 + esbuild 试构建；`commit_version` 收尾成不可变版本；默认不公开，公开发布仍由用户在 UI 点击「发布」。运行结束未提交改动丢弃。
 - **注册式 App API + 扁平 request 函数**：在原有 `POST /api/apps/:id/data`（Data API）之上，按 schema 注册 REST 路由（`GET/POST/PATCH/DELETE /api/apps/:id/api/<table>...`）；每个 API 对应一个生成在 `src/lib/api.js` 的 request 函数（如 `list_films(options?) → window.Molecule.api.films.list(options)`）；handler 复用 `queryAppData`；`server/api.md`、`openapi.json`、`schema.json` 与 `src/lib/api.js` 全部由同一注册表生成；`src/lib/api.js` 只读、随版本保存/回滚。
-- **项目内 `server/` 契约**：`commit_version` 自动生成 `server/README.md`、`api.md`、`openapi.json`、`schema.json`；代码面板按实际文件展示，不加平台标签；模型不能写 `server/`；它是接口契约/文档，实际服务端由平台 App API + Data API 承载。
+- **项目内 `src/api/` 接口层（B 布局）**：新项目为 `app/frontend/` + `src/api/`（`request.js` + `api.md` + `openapi.json` + `schema.json`），不再有独立 `server/`；`commit_version` 自动生成、只读、随版本回滚；代码面板按实际文件展示，不加平台标签；真实后端仍由平台注册式 App API + Data API 承载。旧根布局项目（`src/` + `server/`）保持兼容。
 - **真实数据持久化**：每个应用拥有独立 Postgres schema（`app_<projectId>`）；生成应用通过 `window.Molecule.db` 读写自己的数据。
-- **版本历史 / 回滚 / 公开链接**：`commit_version` 创建版本（files + html + server 契约）；回滚只回代码与契约；`/p/<projectId>` 匿名访问，与构建台共享数据；发布在 UI 手动操作。
+- **版本历史 / 回滚 / 公开链接**：`commit_version` 创建版本（files + html + `src/api/` 接口层）；回滚只回代码与接口层；`/p/<projectId>` 匿名访问，与构建台共享数据；发布在 UI 手动操作。
 - **无登录**：没有账号系统；右上角/首页没有登录入口。
 - **工具白名单单一来源**：`src/lib/agent/tool-registry.ts` 是唯一 registry；prompt 工具清单、worker `requiredTools`、UI 中文标签均由 registry 派生；`pnpm test:allowlist` 断言白名单。
 - **只读并行 + 单写者**：只读 worker 同一 step 并行；writer worker、Milo 文件写入与 `commit_version`/`commit_schema` 通过项目锁串行；`spawn_worker.reason` 显示在“委派给 X — 原因”；时间线给并发 worker 标 `并行`。
@@ -102,7 +102,7 @@ Next.js (Vercel AI SDK ToolLoopAgent)
   │     schema: commit_schema (additive-only)
   │     app: write_file / edit_file / delete_file / check_app / commit_version
   │     data: query_app_data (read-only)
-  ├─ Workspace / Project Build: Vite+React 文件校验 + esbuild + server/ 契约
+  ├─ Workspace / Project Build: Vite+React 文件校验 + esbuild + 项目内 src/api/ 接口层
   ├─ Data API (schema-enforced, parameterized SQL)
   └─ Version / Publish / Rollback
         │
@@ -121,7 +121,7 @@ Postgres
 1. `POST /api/projects/[id]/chat` 创建 user message + `agent_runs`，返回 SSE。
 2. Milo 判断：直接回答 / 自己改 / 委派。小改或简单 schema 增量：search/read → `edit_file` / `write_file` → `check_app` → `commit_version`；新应用/大改：`spawn_worker`。
 3. 运行时为本次 run 初始化 staging workspace（来自当前版本）；worker 用文件工具编辑同一工作区；事件写入 `agent_events` 并实时 SSE；Milo 与 worker 共用工作区、单写者锁、`check_app`、`commit_version`。
-4. `check_app` 校验 + esbuild 试构建；`commit_version` 生成 `server/` 契约并创建 `versions` 行（`files` + `html`），`current_version_id` 指向它；worker 回传摘要/artifact。
+4. `check_app` 校验 + esbuild 试构建；`commit_version` 生成 `src/api/` 接口层并创建 `versions` 行（`files` + `html`），`current_version_id` 指向它；worker 回传摘要/artifact。
 5. Milo 汇总/验收，写入 assistant message；SSE 结束；UI 刷新状态、版本、代码面板与预览。
 6. 用户点击「发布」后，`published_version_id` 指向当前版本，`/p/<id>` 可公开访问；`commit_version` 本身不改变公开链接。
 7. 回滚只修改 `current_version_id`，不回滚 schema/数据；再发布才更新公开版本。
@@ -286,7 +286,7 @@ docs/                            技术方案与 Agent 架构
 - **工作区限制**：staging workspace 存在进程内存（单实例 Railway）；服务重启或 run 结束会丢弃未提交改动；暂不支持跨 run 草稿。
 - **过程旁白由模型生成**：句数和长短不固定；旧 run 没有 `lead_note`，不会补；直接回答且不调用工具时不会产生旁白，最终回复就是内容。
 - **无登录/无所有权**：任何知道 `/projects/<id>` 的人都可以编辑/发布；这是“无登录 + 单用户 Demo”的取舍。
-- **生成应用功能**：真实 Vite + React（JSX）多文件项目；仅允许 react / react-dom / 相对模块；不支持其他 npm 包、Tailwind、自定义 Node 后端、外部网络或 CDN；服务端为平台托管 Data API + `server/` 契约。
+- **生成应用功能**：真实 Vite + React（JSX）多文件项目；仅允许 react / react-dom / 相对模块；不支持其他 npm 包、Tailwind、自定义 Node 后端、外部网络或 CDN；服务端为平台托管注册式 App API + Data API；项目内 `src/api/` 是接口层与契约，不是独立服务。
 - **旧项目编辑**：旧单文件 HTML 版本可查看/回滚/发布，但编辑需在 workspace 重建为 React 项目文件后 `commit_version`。
 - **语言**：平台 UI 支持中文/English；Milo 的旁白和最终回复、worker 的 roleTitle / objective / instructions / artifact、worker 过程总结、版本摘要以及生成应用 UI 文案都跟随当前语言；技术标识符（表名/列名/SDK 方法名）保留英文；已有版本不会自动重写。
 - **写者串行，只读可并行**：工作区写入、`check_app` 构建、`commit_version`、`commit_schema` 由项目锁串行化（Milo 与 writer worker 共用）；只读 worker 可同一 step 并行；最多 3 个 active。工作流按事件区间分组：重叠 worker 并排同一层（边「创建」），串行仍单列链（「创建 / 串行」）；时间线保留 `并行` 小标签。不做并行写/乐观锁/冲突合并。

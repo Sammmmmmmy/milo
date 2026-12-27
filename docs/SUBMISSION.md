@@ -1,8 +1,8 @@
 # Milo — Atoms Demo 笔试提交文档 — Sam
 
 > **在线 Demo**：https://milo-production-953e7645.up.railway.app/  
-> **验收示例·私人电影节（已发布）**：https://milo-production-953e7645.up.railway.app/p/prj_b9e6742d-3a64-4c3f-9516-c157ec6e209f  
-> **React 2048 示例（已发布）**：https://milo-production-953e7645.up.railway.app/p/prj_1b6bd742-eb03-41c5-a46f-eee1db9425e4  
+> **验收示例·私人电影节（已发布）**：https://milo-production-953e7645.up.railway.app/p/prj_cb47c048-835b-49ff-8b16-037ef3ea28ac  
+> **React 2048 示例（已发布）**：https://milo-production-953e7645.up.railway.app/p/prj_12a45be7-7139-4bfe-acbc-e0dc055fe14b  
 > **GitHub（public）**：https://github.com/Sammmmmmmy/milo  
 > 日期：2026-12-27
 
@@ -10,13 +10,13 @@
 
 ## 摘要
 
-Milo 是一个用自然语言生成 Web 应用的 Multi-Agent 产品。生成物是**真实的 Vite + React（JSX）多文件项目**：`package.json`、`vite.config.js`、`index.html`、`src/main.jsx`、`src/App.jsx`、`src/components/*`、`src/styles.css` 都是真实源文件；平台用 esbuild 构建预览，并在每个项目里自动生成 `server/` 目录展示平台托管服务端的真实接口契约。
+Milo 是一个用自然语言生成 Web 应用的 Multi-Agent 产品。生成物是**真实的 Vite + React（JSX）多文件项目**，统一放在 `app/frontend/` 下：`package.json`、`vite.config.js`、`index.html`、`src/main.jsx`、`src/App.jsx`、`src/components/*`、`src/styles.css` 都是真实源文件；平台用 esbuild 构建预览，并在前端项目内自动生成 `src/api/`（扁平 request 函数 + `api.md` + `openapi.json` + `schema.json`）作为项目与平台 App API 之间的接口层。不再有独立的 `server/` 目录。
 
 三个设计重点：
 
-1. **真实的 React 多文件项目**：生成、校验、构建、版本、代码面板、回滚全部围绕真实源码；代码面板展示 `src/` 与 `server/`，不再从 HTML 拆 CSS/JS。
+1. **真实的 React 多文件项目**：生成、校验、构建、版本、代码面板、回滚全部围绕真实源码；代码面板展示完整的 `app/frontend/`（含 `src/` 与 `src/api/`），不再从 HTML 拆 CSS/JS。
 2. **工作区 + 文件工具 + 显式版本**：Milo / worker 用 `list_files / read_file / search_files / write_file / edit_file / delete_file` 编辑工作区；`check_app` 试构建；`commit_version` 收尾成不可变版本；`/p` 公开发布仍由用户在 UI 点击。
-3. **注册式 App API + 可调用封装**：平台在原有 Data API 之上按 schema 注册 REST 路由（如 `GET /api/apps/<id>/api/films`），每个路由对应一个生成的 request 函数（`list_films()` → `window.Molecule.api.films.list()`），放在项目 `src/lib/api.js`；`server/` 契约（OpenAPI/api.md/schema）也由同一份注册表生成。服务端由平台统一承载，不为每个应用运行独立进程。
+3. **注册式 App API + 项目内接口层**：平台在原有 Data API 之上按 schema 注册 REST 路由（如 `GET /api/apps/<id>/api/films`），每个路由对应一个扁平 request 函数（`list_films()` → `window.Molecule.api.films.list()`），生成在 `app/frontend/src/api/request.js`；同目录的 `api.md`、`openapi.json`、`schema.json` 也由同一份注册表生成。后端由平台统一承载，不为每个应用运行独立进程，也没有独立 `server/`。
 
 ---
 
@@ -35,9 +35,9 @@ Milo 是一个用自然语言生成 Web 应用的 Multi-Agent 产品。生成物
   → Milo 判断：直接执行 / 委派 worker
   → 文件工作区：list/read/search → write/edit/delete
   → check_app（校验 + esbuild 构建）
-  → commit_version（生成 src/lib/api.js + server/ 契约 + 创建版本）
+  → commit_version（生成 src/api/ 接口层 + request.js + 创建版本）
   → 用户点击「发布」→ /p/<projectId> 公开访问
-  → 代码面板：真实 src/（含 lib/api.js）+ server/ 契约
+  → 代码面板：app/frontend/（含 src/ 与 src/api/）
 ```
 
 ---
@@ -47,14 +47,14 @@ Milo 是一个用自然语言生成 Web 应用的 Multi-Agent 产品。生成物
 1. 打开在线 Demo，新建应用（例如：“做一个 2048 游戏”或“做一个私人电影节网站”），等待生成。
 2. 在预览里直接操作；2048 需要先点一下游戏区域再按方向键（或使用屏幕按钮）。
 3. 展开“执行过程”，查看 Milo 的旁白、文件工具调用、worker、`check_app` 与 `commit_version`。
-4. 打开“代码”Tab：左侧是 VS Code 风格的单一项目根文件树，可逐级展开/折叠，文件夹里有什么就展示什么；`src/` 是 React 源码，`server/` 是服务端契约文件；底部「导出项目」可下载源码 + 契约 zip。
+4. 打开“代码”Tab：左侧是 VS Code 风格的单一项目根文件树，可逐级展开/折叠，文件夹里有什么就展示什么；`app/frontend/src/` 是 React 源码，`src/api/` 是自动生成的接口层（request 函数 + 契约）；底部「导出项目」可下载完整项目 zip。
 5. 发一条局部修改（例如改标题），Milo 会用 `search_files → read_file → edit_file → check_app → commit_version` 直接保存新版本；公开发布仍由用户点击“发布”。
-6. 打开“版本”Tab 可回滚；回滚后代码、`server/` 契约与数据模型一起回退，数据不回滚。
+6. 打开“版本”Tab 可回滚；回滚后代码、`src/api/` 接口层与数据模型一起回退，数据不回滚。
 7. 可直接查看两个已发布线上示例：
 
-- **私人电影节 2026**：https://milo-production-953e7645.up.railway.app/p/prj_b9e6742d-3a64-4c3f-9516-c157ec6e209f  
+- **私人电影节 2026**：https://milo-production-953e7645.up.railway.app/p/prj_cb47c048-835b-49ff-8b16-037ef3ea28ac  
   （React + Vite 多文件；添加影片、标记已看、评分、类型筛选、自定义删除确认、刷新后保留）
-- **React 2048**：https://milo-production-953e7645.up.railway.app/p/prj_1b6bd742-eb03-41c5-a46f-eee1db9425e4  
+- **React 2048**：https://milo-production-953e7645.up.railway.app/p/prj_12a45be7-7139-4bfe-acbc-e0dc055fe14b  
   （React + Vite 多文件；方向键/屏幕按钮、合并计分、重新开始、最高分持久化、游戏结束提示）
 
 线上另有一些历史项目（旧单文件版本）；建议新建项目或直接体验上面两个示例。
@@ -74,7 +74,7 @@ Milo 是一个用自然语言生成 Web 应用的 Multi-Agent 产品。生成物
 ```text
 Browser
   ├─ Milo Web UI（Next.js React）：对话 / 执行过程 / 预览 / 代码 / 数据 / 版本 / 工作流
-  ├─ 代码面板：src/ 真实 React 源码 + server/ 平台托管契约
+  ├─ 代码面板：app/frontend/ 真实 React 源码 + src/api/ 接口层
   └─ Preview iframe（sandbox="allow-scripts allow-forms"，CSP 限制）
        └─ 构建后的 React App + 注入 SDK（window.Molecule.api / db）
 
@@ -82,7 +82,7 @@ Next.js Server（Railway）
   ├─ API Routes：chat / data / app REST API / publish / rollback / workflow / public
   ├─ App API：按 schema 注册的 REST 路由（GET/POST/PATCH/DELETE），每个 API 对应一个生成的 request 函数
   ├─ Agent Runtime：Milo + workers + 文件/工作区/校验/提交工具
-  ├─ Project Build：结构/import/AST 校验 + esbuild 构建 + src/lib/api.js + server/ 契约生成
+  ├─ Project Build：结构/import/AST 校验 + esbuild 构建 + src/api/ 接口层生成
   └─ Data API：参数化 SQL + schema 校验（App API handler 内部复用）
 Postgres（Neon）
   ├─ 平台表：projects / versions(files, html) / agent_runs / agent_tasks / agent_events / artifacts
@@ -119,7 +119,7 @@ Postgres（Neon）
 - 每次运行从当前已提交版本初始化 staging workspace；文件工具只改工作区，不产生版本；运行结束未提交的改动丢弃。
 - `write_file`：新建或完整重写；`edit_file`：SEARCH/REPLACE，`old_string` 必须逐字符唯一匹配；`delete_file`：删除；工具描述和 prompt 明确引导“局部修改用 `edit_file`，整文件写只用于新建/重写”。
 - `check_app`：结构/import/AST 校验 + esbuild 构建；不创建版本、不发布；返回文件/行级错误。
-- `commit_version`：校验 + 构建 + 生成 `server/` 契约 + 创建不可变版本；**不改变公开链接**；失败不建版本。
+- `commit_version`：校验 + 构建 + 生成 `src/api/` 接口层（request.js + api.md + openapi.json + schema.json）+ 创建不可变版本；**不改变公开链接**；失败不建版本。
 - 公开发布仍由用户在 UI 点击「发布」；回滚、发布、版本历史继续由平台管理。
 - 没有 shell：生成应用只允许受控构建（`check_app` / `commit_version` 内部 esbuild），不开放任意命令、依赖安装或网络访问。
 - `read_current_app` 保留用于旧单文件 HTML 项目兼容与转换；React 项目优先 `list_files/read_file/search_files`。
@@ -141,40 +141,44 @@ Postgres（Neon）
 - 委派时 Milo 提供一句 `reason`，显示在时间线“委派给 X — 原因”。
 - 工具调用前 Milo 会用自然语言说明下一步；运行环境捕获中间文本作为过程旁白（不是隐藏思维链）。
 
-### 3.3 生成项目与平台托管服务端
+### 3.3 生成项目与项目内 API 层（B 布局）
 
-**生成项目结构**
+**生成项目结构（新项目）**
 
 ```text
 generated-project/
-├─ package.json          react + react-dom；devDependencies 可含 vite / @vitejs/plugin-react 等
-├─ vite.config.js        @vitejs/plugin-react（独立运行 Vite 项目时使用）
-├─ index.html            <div id="root"> + <script type="module" src="/src/main.jsx">
-├─ src/
-│  ├─ main.jsx           createRoot + import "./styles.css"
-│  ├─ App.jsx
-│  ├─ components/*.jsx
-│  ├─ lib/api.js         自动生成的 request 函数（每个 API 一个；只读）
-│  ├─ gameLogic.js / use2048.js 等
-│  └─ styles.css
-└─ server/               平台托管服务端契约（自动生成，非独立服务）
-   ├─ README.md          服务端架构与边界
-   ├─ api.md             Data API 接口、SDK 映射、请求示例
-   ├─ openapi.json       OpenAPI 3.1 契约（真实 endpoint + schema）
-   └─ schema.json        当前数据模型 / 自动列 / 限制
+└─ app/
+   └─ frontend/                  Vite + React 项目根
+      ├─ package.json            react + react-dom；devDependencies 可含 vite / @vitejs/plugin-react 等
+      ├─ vite.config.js          @vitejs/plugin-react（独立运行 Vite 项目时使用）
+      ├─ index.html              <div id="root"> + <script type="module" src="/src/main.jsx">
+      └─ src/
+         ├─ main.jsx             createRoot + import "./styles.css"
+         ├─ App.jsx
+         ├─ components/*.jsx
+         ├─ api/
+         │  ├─ request.js        自动生成的扁平 request 函数（每个 API 一个；只读）
+         │  ├─ api.md            注册路由、request 函数、底层 SDK 映射、请求示例
+         │  ├─ openapi.json      OpenAPI 3.1（真实 endpoint + schema）
+         │  └─ schema.json       当前数据模型 / 自动列 / 限制
+         ├─ game.js / use2048.js 等
+         └─ styles.css
 ```
+
+- 没有独立 `server/` 目录：真实服务端由平台承载；接口层与契约跟随前端项目放在 `src/api/`，代码面板/导出/版本都把它当作项目的一部分。
+- 旧项目（根布局 `package.json` + `src/` + `server/`）保持兼容，不强制迁移。
 
 **校验与构建**
 
-- 校验：必需文件与入口、`package.json` 依赖白名单、import 白名单（仅 react / react-dom / 相对模块；`vite.config` 允许 vite 插件）、源码 AST 禁用 API（fetch/localStorage/eval 等）、必须使用 `window.Molecule.db`、HTML/CSS 外链检查、文件数量/大小限制。
-- 构建：平台用 esbuild 把 `src/main.jsx` 打包为 IIFE JS + CSS，注入 `index.html`，产物作为 `versions.html` 供 iframe / 公开页使用；单个项目无需 `npm install`。
+- 校验：必需文件与入口、`package.json` 依赖白名单、import 白名单（仅 react / react-dom / 相对模块；`vite.config` 允许 vite 插件）、源码 AST 禁用 API（fetch/localStorage/eval 等）、必须使用生成的 request 函数或注入 SDK、HTML/CSS 外链检查、文件数量/大小限制。
+- 构建：平台用 esbuild 把 `app/frontend/src/main.jsx` 打包为 IIFE JS + CSS，注入 `index.html`，产物作为 `versions.html` 供 iframe / 公开页使用；单个项目无需 `npm install`。
 - 约束：最多 30 文件、单文件 120K 字符、总计 400K 字符；schema 只增不改、最多 4 表/8 列、无外键。
 
-**App API（注册式 REST 封装，底层的原 Data API 不变）**
+**App API（注册式 REST 封装，底层原 Data API 不变）**
 
-平台在原有 `POST /api/apps/<projectId>/data`（Data API）之上，按当前 schema 自动**注册**一组 REST 路由；每个路由有独立 handler 和一个生成的 request 函数，应用代码只调用这些扁平函数：
+平台在原有 `POST /api/apps/<projectId>/data`（Data API）之上，按当前 schema 自动**注册**一组 REST 路由；每个路由有独立 handler 和一个扁平 request 函数，应用代码只 import 这些函数：
 
-| REST 路由（示例表 `films`） | 生成的 request 函数（`src/lib/api.js`） | 底层 SDK |
+| REST 路由（示例表 `films`） | 生成的 request 函数（`src/api/request.js`） | 底层 SDK |
 |---|---|---|
 | `GET /api/apps/:id/api/films` | `list_films(options?)` | `window.Molecule.api.films.list(options)` |
 | `GET /api/apps/:id/api/films/:id` | `get_films(id)` | `window.Molecule.api.films.get(id)` |
@@ -184,33 +188,26 @@ generated-project/
 | `GET /api/apps/:id/api/films/count` | `count_films(options?)` | `window.Molecule.api.films.count(options)` |
 | `POST /api/apps/:id/api/films/:id/increment` | `increment_films(id, column, delta?)` | `window.Molecule.api.films.increment(...)` |
 
-- 路由表、HTTP 分发、`server/api.md`、`server/openapi.json`、`server/schema.json` 和 `src/lib/api.js` 都由同一份注册表（`buildAppApiRoutes` + `buildAppApiRequestWrappers`）生成，**接口方法与实际路由一一对应**。
+- 路由表、HTTP 分发、`src/api/api.md`、`src/api/openapi.json`、`src/api/schema.json` 和 `src/api/request.js` 都由同一份注册表（`buildAppApiRoutes` + `buildAppApiRequestWrappers`）生成，**接口方法与实际路由一一对应**。
 - handler 内部直接复用原 Data API（`queryAppData`），不重复实现 SQL；原 `POST /data` 与 `window.Molecule.db` 仍保留。
-- 应用代码示例：`import { list_films, create_films } from "./lib/api.js"`；`const rows = await list_films({ where: { genre: "科幻" }, order: "created_at:desc", limit: 50 })`。
-- `src/lib/api.js` 由平台生成、随版本保存/回滚，模型只读（文件工具会拒绝修改）。
+- 应用代码示例：`import { list_films, create_films } from "./api/request.js"`；`const rows = await list_films({ where: { genre: "科幻" }, order: "created_at:desc", limit: 50 })`。
+- `src/api/request.js` 及同目录契约由平台生成、随版本保存/回滚，模型只读（文件工具会拒绝修改）；重新生成时与 schema 同步。
 - 统一响应：成功 `{ ok: true, result }`；失败 `{ ok: false, error }` + HTTP 400/404/500；GET 列表支持 `where`（JSON）/`order`（`column:asc|desc`）/`limit`。
 
-**服务端契约（项目内可见，平台托管）**
+**接口层与平台后端**
 
-- 前端：React 通过 `window.Molecule.db` 调用数据接口；
-- 桥：`AppFrame` 拦截 postMessage → `POST /api/apps/<projectId>/data`；
-- 服务端：Data API 做 schema 校验 + 参数化 SQL → `app_<projectId>` schema；
-- 契约：`server/` 文件由平台在 `commit_version` 时根据真实注册路由、当前 schema 自动生成，随版本保存/回滚；模型不能写 `server/`；
-- 公开页 `/p/<projectId>` 与预览共用同一套前端构建产物、Data API 与数据；
-- 没有每应用独立 Node 服务；如果未来需要自定义服务端逻辑，在契约中扩展 endpoint 并由平台统一运行时执行。
-
-**运行隔离**
-
-- 生成应用运行在 `sandbox="allow-scripts allow-forms"` iframe；CSP 为 `default-src 'none'`、`form-action 'none'`、`connect-src 'none'` 等；允许 JS 处理表单事件，但真实表单提交和外部网络都被阻止。
-- 无 same-origin、cookies、localStorage、任意网络；所有持久化经 SDK bridge。
-- `visitorId` 为随机浏览器 ID，用于每浏览器一票等场景，不是登录鉴权。
-- 无登录/多用户；所有访客共享同一应用数据。
+- 前端：React 组件 `import` 生成的 request 函数（如 `list_films()`），函数内部调用 `window.Molecule.api.films.list()`；
+- 桥：`AppFrame` 拦截 postMessage → `GET/POST/PATCH/DELETE /api/apps/<projectId>/api/...`；
+- 服务端：注册式 App API handler 复用原 Data API（schema 校验 + 参数化 SQL）→ `app_<projectId>` schema；
+- 契约：`src/api/` 文件由平台在 `commit_version` 时根据真实注册路由、当前 schema 自动生成，随版本保存/回滚；
+- 公开页 `/p/<projectId>` 与预览共用同一套前端构建产物、App API 与数据；
+- 没有每应用独立 Node 服务，也没有项目内独立 `server/` 目录；如果未来需要自定义服务端逻辑，在注册表中扩展 endpoint 并生成 request 函数，由平台统一运行时执行。
 
 ### 3.4 版本、发布与回滚
 
-- `commit_version` 创建不可变版本（真实源码 `files` + 构建产物 `html` + 自动生成的 `server/` 契约）；`check_app` 不建版本。
+- `commit_version` 创建不可变版本（真实源码 `files` + 构建产物 `html` + 自动生成的 `src/api/` 接口层；旧项目为 `server/` 契约）；`check_app` 不建版本。
 - 版本历史、恢复、发布在构建台完成；「发布」由用户显式点击，公开页展示已发布版本；`commit_version` 本身不改变公开链接。
-- 回滚只修改当前版本指针：**代码、server/ 契约随版本回退；schema 与数据不回滚**。
+- 回滚只修改当前版本指针：**代码、`src/api/` 接口层随版本回退；schema 与数据不回滚**。
 - 旧版单文件 HTML 项目的 `files = null`，继续可查看、回滚、发布；代码面板显示旧版虚拟视图。
 
 ### 3.5 执行过程与工作流
@@ -234,7 +231,7 @@ generated-project/
 | 真实 Vite + React 多文件项目 | 满足“React 多文件项目 + 真实代码面板”；生成、校验、构建、版本、回滚统一围绕真实源码 |
 | 工作区 + 显式 `commit_version` | 参考 Cline/Claude Code/Aider：局部修改用文件工具；`check_app` 先试构建；提交边界明确；版本不产生半成品 |
 | 不开放 shell | 只允许受控构建；避免命令执行、依赖安装、网络与平台资源风险；`check_app`/`commit_version` 覆盖验证需求 |
-| 平台托管服务端 + `server/` 契约 | 真实 Data API/独立 schema/发布由平台承载；项目内展示接口契约、模型可读可审；不为每个应用运行 Node 服务 |
+| 平台托管后端 + 项目内 `src/api/` 接口层 | 真实 App API/Data API/独立 schema/发布由平台承载；项目内展示 request 函数与契约，模型可读可审；不为每个应用运行 Node 服务，也没有独立 `server/` |
 | 不做登录 / 多用户 | 需求明确无需注册；采用单用户 Demo 假设；`visitorId` 仅用于每浏览器一票 |
 | 写者串行、只读并行 | 工作区/版本只有一份，写者单写者；只读调查可并发；无并行写/冲突合并 |
 | schema 只增不改 | 避免破坏生成应用数据结构；4 表 / 8 列覆盖常见小应用 |
@@ -247,10 +244,10 @@ generated-project/
 
 ### 4.1 已完成
 
-- **真实 React/Vite 项目生成**：17–24 个真实文件（package.json、vite.config、index.html、src/main、App、components、hooks/gameLogic、CSS）；平台 esbuild 构建；在线 2048 与电影节均已验证。
+- **真实 React/Vite 项目生成**：12–15 个真实文件（`app/frontend/` 下 package.json、vite.config、index.html、src/main、App、components、game/use、CSS + `src/api/` 接口层）；平台 esbuild 构建；在线 2048 与电影节均已验证。
 - **工作区 + 文件工具 + 版本**：`list_files / read_file / search_files / write_file / edit_file / delete_file / check_app / commit_version`；Milo 直接编辑与 worker 构建均走同一工作区；版本、回滚、旧版本兼容。
-- **项目内服务端契约**：每个项目自动带 `server/README.md`、`api.md`、`openapi.json`、`schema.json`；代码面板按实际文件展示真实 `src/` + `server/`，不加平台标签。
-- **版本/发布分离**：`commit_version` 只保存版本；UI「发布」更新公开页；已验证线上 2048 v2 与电影节 v1。
+- **项目内 API 层（B 布局）**：每个新项目自动带 `src/api/request.js`、`api.md`、`openapi.json`、`schema.json`；不再有独立 `server/`；代码面板按实际文件展示 `app/frontend/` 完整项目，不加平台标签；旧根布局项目（`server/`）保持兼容。
+- **版本/发布分离**：`commit_version` 只保存版本；UI「发布」更新公开页；已验证新 2048 / 电影节 v1、旧项目多版本与回滚。
 - **完整闭环**：需求 → Milo 判断 → 直接编辑或委派 → 工作区 → 校验/构建 → 版本 → 回滚 → 发布 → 公开页。
 - **Agent 协作**：Milo 15 工具、worker 14 工具、白名单单一来源并有测试；只读并行、写者串行；过程旁白、真实时间线、工作流结束节点、自动跟随。
 - **其他能力**：图片对话、中英文界面、虚拟 Code 视图、Data 面板、Markdown 表格、响应式小屏适配、sandbox 表单事件修复。
@@ -258,13 +255,14 @@ generated-project/
 ### 4.2 未实现项与已知限制
 
 - **工作区在进程内存**：单实例 Railway；服务重启会丢失未提交改动；运行结束未提交改动丢弃；暂不支持跨 run 的未提交草稿。
-- **无 shell / 任意依赖**：只支持 React / react-dom 与本地模块；不支持其他 npm 包、Tailwind、外部资源、自定义 Node 后端；服务端是平台 Data API。
+- **无 shell / 任意依赖**：只支持 React / react-dom 与本地模块；不支持其他 npm 包、Tailwind、外部资源、自定义 Node 后端；服务端是平台注册式 App API + Data API；项目内 `src/api/` 是接口层，不是独立服务。
 - **旧 HTML 项目**：可查看/回滚/发布；编辑需在 workspace 重建为 React 项目；不能直接改旧 HTML。
 - **无自动化 E2E/CI**：依赖 build、`tsc`、白名单测试与手动/脚本验证；`pnpm lint` 有既有错误；尚无重试/取消/流式输出。
 - **无多用户 / 权限 / 限流 / 成本上限**：任何获取构建台地址的用户均可触发模型调用和修改项目。
 - **Agent 路由依赖模型判断**：直接执行 vs 委派由 prompt 决策表与模型判断；worker 数量/拆分不完全确定；“意图不明确先澄清”未强制。
 - **并发与拓扑**：只读可并行；writer 串行，无并行写/乐观锁/冲突回滚；工作流是执行拓扑，非严格创建父子图；实时并行组变化时已有节点可能不重新居中。
-- **生成约束**：最多 30 文件 / 120K 字符每文件 / 400K 总计；schema 4 表 × 8 列；嵌套列表暂不支持（渲染为同级）；不支持图片、原始 HTML、task list。
+- **生成约束**：最多 30 文件 / 120K 字符每文件 / 400K 总计；schema 4 表 × 8 列；嵌套列表暂不支持（渲染为同级）；不支持图片、原始 HTML、task list；App API 目前是固定 CRUD 路由注册，暂不支持自定义 endpoint。
+- **旧项目兼容**：旧根布局项目保留 `src/` + `server/`，新项目为 `app/frontend/` + `src/api/`；两套构建/版本路径都保留，避免破坏历史数据。
 - **线上数据**：本地演示数据未迁移；线上存在历史项目，完整能力建议新建项目或使用两个已发布示例。
 
 ---
@@ -272,15 +270,15 @@ generated-project/
 ## 5. 关键验证
 
 - **工程**：`pnpm build`、`tsc --noEmit`、`pnpm test:allowlist` 通过（Milo 15、worker 14；read=6、read+app=11、全能力=14；worker 无 `spawn_worker`）。
-- **2048（本地 + 线上）**：生成 17 个真实文件（`src/components` 5 个、`gameLogic.js`、`use2048.js`、`styles.css`）；方向键与屏幕按钮、合并计分、重新开始、游戏结束提示、最高分持久化。线上实测：得分 56 → 刷新后最高分 56；发布后公开页可玩。
-- **2048 直接编辑**：Milo 用 `search_files → read_file → edit_file → check_app → commit_version` 修改标题/最高分标签，再用同样流程把数据访问迁移到 `src/lib/api.js` 的扁平 request 函数（`list_high_score/create_high_score/update_high_score`，线上表为 `best_score`）；版本 v2/v3 保存成功，公开链接保持旧版直到手动「发布」；期间修复最高分异步写入乱序（并发 update 改为串行队列）。
-- **私人电影节 2026（线上）**：生成 24 个真实文件（App、AddFilmForm、FilmList、FilmCard、RatingStars、TypeFilter、ConfirmDialog、Layout + 独立 CSS）；添加《花样年华》《星际穿越》、标记已看、5 星评分、自定义删除确认弹窗、刷新后保留；迁移到 `list_films/create_films/update_films/delete_films`（v2），发布后公开页可访问。
+- **2048（新 B 布局，线上 + 本地）**：`app/frontend/` 下生成 12 个真实文件（`src/api/` 4 个 + App/游戏/组件/样式等）；数据访问 import `list_best_score/create_best_score/update_best_score`（来自 `./api/request.js`）；修复了最高分多行/刷新回退 bug（按 `score:desc` 取最高、create 返回单行对象并保存 id、之后只 update 同一行）；线上实测得分 64 → 刷新后最高分 64；发布后公开页可玩。
+- **2048 直接编辑**：Milo 用 `read_file → edit_file → check_app → commit_version` 修复最高分持久化（`list_best_score({ order: "score:desc", limit: 1 })`、`create_best_score` 返回单行对象、之后只 `update_best_score` 同一行）；旧项目上的标题/标签编辑、v1↔v2 回滚与手动发布也保留验证记录。
+- **私人电影节 2026（新 B 布局，线上）**：`app/frontend/` 下 14 个真实文件（App、FilmCard、FilmForm、StarRating、ConfirmDialog、CSS 等 + `src/api/` 4 个）；初始《花样年华》（已看 5★）、《星际穿越》；import `list_films/create_films/update_films/delete_films`；实测添加《测试影片》→ 共 3 部、类型筛选、自定义删除确认弹窗、刷新后保留；测试数据已清理并恢复初始 2 部。
 - **平台问题修复**：表单在 sandbox iframe 中因缺 `allow-forms` 被拦截；已为 AppFrame 增加 `allow-forms`，CSP 仍为 `form-action 'none'`；修复后电影节表单添加正常。
-- **代码面板 / server 契约**：2048 项目代码面板为**单一项目根 + 嵌套文件树**（`2048` → `src` → `components`、`lib`、`server`、根文件），文件夹可展开/折叠，`server/` 只展示实际文件、不加“平台托管”标签；`src/lib/api.js` 显示 `list_high_score()` 等生成函数；「导出项目」生成 zip（18 个真实文件）；`server/api.md` 按 `Method / Path / Request function / Underlying SDK` 列出注册路由；`server/openapi.json` / `schema.json` 由同一注册表生成。
-- **App API 实测**：本地/线上 `GET /api/apps/:id/api/<table>`、`/count`、`/:id`，`POST`、`PATCH`、`DELETE`、`POST /:id/increment` 全部通过；404/未知端点返回结构化错误；2048 最高分经 `list_high_score/create_high_score/update_high_score`（线上为 `list_best_score/...`）持久化；电影节的 `list_films/create_films/update_films/delete_films` 正常。
-- **版本/回滚**：v1 ↔ v2 回滚均正常，`files` 保留 17 个；公开版本保持不变直到手动发布。
-- **兼容性**：旧单文件电影项目仍可预览（本地验证）；旧版本 `files = null` 走虚拟视图；新项目走 React 真实文件。
-- **线上状态**：首页、电影节公开页、2048 公开页、`/api/health`、`/api/projects` 均 200；GitHub public。
+- **代码面板 / 项目内 API 层**：新 2048 代码面板为**单一项目根 + 嵌套文件树**（`2048 · B Layout` → `app` → `frontend` → `src` → `api`（`api.md`/`openapi.json`/`request.js`/`schema.json`）、`components`、`App.jsx`、`styles.css`；`index.html`/`package.json`/`vite.config.js`），没有 `server/`；无“平台托管”标签；`src/api/request.js` 显示 `list_best_score()` 等函数；`src/api/api.md` 按 `Method / Path / Request function / Underlying SDK` 列出注册路由；「导出项目」生成完整项目 zip。旧根布局项目仍显示 `src/` + `server/`。
+- **App API 实测**：本地/线上 `GET /api/apps/:id/api/<table>`、`/count`、`/:id`，`POST`、`PATCH`、`DELETE`、`POST /:id/increment` 全部通过；404/未知端点返回结构化错误；新 2048 最高分经 `list_best_score/create_best_score/update_best_score` 持久化（线上 64 刷新保留）；电影节通过 `list_films/create_films/update_films/delete_films` 读写；`src/api/request.js` 每个 API 一个扁平函数。
+- **版本/回滚**：旧项目 v1 ↔ v2 回滚正常；新项目版本、代码/接口层与 schema 随版本回退、数据不回滚；公开版本保持不变直到手动发布。
+- **兼容性**：旧根布局 React 项目（`src/` + `server/`）保持可构建、可提交；旧单文件项目仍可预览；旧版本 `files = null` 走虚拟视图；新项目走 `app/frontend/` + `src/api/`。
+- **线上状态**：首页、电影节公开页、2048 公开页、`/api/health`、`/api/projects`、`/api/apps/:id/api/...` 均正常；GitHub public。
 
 ---
 
@@ -296,7 +294,7 @@ generated-project/
 
 ### P2：进一步扩展
 
-1. **受控服务端扩展**：在 `server/` 契约里增加自定义 endpoint，由平台统一运行时执行（仍然不为每个应用部署独立服务）。
+1. **受控服务端扩展**：在 App API 注册表里增加自定义 endpoint 并生成对应 request 函数，由平台统一运行时执行（仍然不为每个应用部署独立服务，也不引入 `server/` 目录）。
 2. **并行写与冲突处理**：乐观锁、分支、合并、冲突回滚。
 3. **多用户、工作区与权限**：登录、团队、项目归属。
 4. **生成应用导出与独立部署**：下载完整源码项目、Git、独立域名；模板与分享；可选 AI reviewer / 修复循环；完整事件 trace 与回放。
@@ -309,8 +307,8 @@ generated-project/
 ## 7. 交付链接
 
 - **在线 Demo**：https://milo-production-953e7645.up.railway.app/
-- **验收示例·私人电影节 2026（已发布）**：https://milo-production-953e7645.up.railway.app/p/prj_b9e6742d-3a64-4c3f-9516-c157ec6e209f
-- **React 2048 示例（已发布）**：https://milo-production-953e7645.up.railway.app/p/prj_1b6bd742-eb03-41c5-a46f-eee1db9425e4
+- **验收示例·私人电影节 2026（已发布）**：https://milo-production-953e7645.up.railway.app/p/prj_cb47c048-835b-49ff-8b16-037ef3ea28ac
+- **React 2048 示例（已发布）**：https://milo-production-953e7645.up.railway.app/p/prj_12a45be7-7139-4bfe-acbc-e0dc055fe14b
 - **GitHub 源码（public）**：https://github.com/Sammmmmmmy/milo
 - **简要说明文档（附件）**：`Milo-Atoms-Demo-Submission-Sam.pdf` / `.docx`
 - **健康检查**：https://milo-production-953e7645.up.railway.app/api/health
