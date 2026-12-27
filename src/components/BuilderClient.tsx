@@ -528,7 +528,6 @@ export default function BuilderClient({
       <div key={message.id} className="flex justify-start">
         <div className="max-w-[96%]">
           <div className="mb-1 flex items-center gap-1.5 px-1 text-[11px] font-semibold text-slate-500">
-            <span className="h-1.5 w-1.5 rounded-full bg-indigo-500" />
             {t("Milo")}
           </div>
           <div className="rounded-2xl rounded-bl-md border border-slate-200 bg-white px-3.5 py-2.5 text-sm leading-6 text-slate-700 shadow-sm">
