@@ -1,5 +1,6 @@
 import { buildAppApiRoutes } from "./app-api";
 import type { AppApiRoute } from "./app-api";
+import { GENERATED_API_WRAPPER_PATH, requestFunctionName } from "./app-api-client-spec";
 import type { Project, SchemaSnapshot } from "./types";
 
 /**
@@ -49,7 +50,8 @@ export function buildServerContractFiles(input: {
       restBase,
       publicPath,
       transport:
-        "window.Molecule.api.<table>.<method>() -> postMessage -> AppFrame -> REST App API -> Data API -> Postgres",
+        "src/lib/api.js request function -> window.Molecule.api.<table>.<method>() -> postMessage -> AppFrame -> REST App API -> Data API -> Postgres",
+      generatedFiles: [GENERATED_API_WRAPPER_PATH],
       authentication: "none (anonymous public access; per-browser visitorId is not authentication)",
     },
     tables: schema.tables,
@@ -62,6 +64,7 @@ export function buildServerContractFiles(input: {
       path: route.path,
       operation: route.operation,
       table: route.table,
+      requestFunction: route.requestFunction,
       clientMethod: route.clientMethod,
       summary: route.summary,
     })),
@@ -84,6 +87,7 @@ export function buildServerContractFiles(input: {
       summary: route.summary,
       description: route.description,
       "x-client-method": route.clientMethod,
+      "x-request-function": route.requestFunction,
       parameters: [
         ...(hasId
           ? [
@@ -187,7 +191,7 @@ export function buildServerContractFiles(input: {
   const routeRows = routes
     .map(
       (route) =>
-        `| \`${route.method}\` | \`${route.path}\` | \`window.Molecule.api.${route.clientMethod}\` | ${route.summary} |`,
+        `| \`${route.method}\` | \`${route.path}\` | \`${route.requestFunction}()\` | \`window.Molecule.api.${route.clientMethod}\` | ${route.summary} |`,
     )
     .join("\n");
 
@@ -196,10 +200,10 @@ export function buildServerContractFiles(input: {
       const rows = tableRoutes
         .map(
           (route) =>
-            `| \`${route.method}\` | \`${route.path}\` | \`window.Molecule.api.${route.clientMethod}\` | ${route.description} |`,
+            `| \`${route.method}\` | \`${route.path}\` | \`${route.requestFunction}()\` | \`window.Molecule.api.${route.clientMethod}\` | ${route.description} |`,
         )
         .join("\n");
-      return `### ${table}\n\n| Method | Path | Generated SDK request method | Description |\n|---|---|---|---|\n${rows}`;
+      return `### ${table}\n\n| Method | Path | Request function (src/lib/api.js) | Underlying SDK | Description |\n|---|---|---|---|---|\n${rows}`;
     })
     .join("\n\n");
 
@@ -221,22 +225,39 @@ export function buildServerContractFiles(input: {
     (column) => column.type === "integer" || column.type === "number",
   )?.name;
 
+  const requestFns = (operation: "list" | "get" | "insert" | "update" | "delete" | "count" | "increment") =>
+    requestFunctionName(sampleTableName, operation);
   const sdkExamples = [
-    `// 列表（GET）`,
-    `const rows = await window.Molecule.api.${sampleTableName}.list({ where: { ${sampleColumns[0]?.name ?? "id"}: ${JSON.stringify(Object.values(sampleRow)[0] ?? "sample")} }, order: "created_at:desc", limit: 50 });`,
-    `// 单条（GET）`,
-    `const row = await window.Molecule.api.${sampleTableName}.get(id);`,
-    `// 新增（POST）`,
-    `const created = await window.Molecule.api.${sampleTableName}.create(${JSON.stringify(sampleRow, null, 2)});`,
-    `// 更新（PATCH）`,
-    `const updated = await window.Molecule.api.${sampleTableName}.update(id, { ... });`,
-    `// 删除（DELETE）`,
-    `await window.Molecule.api.${sampleTableName}.delete(id);`,
-    `// 计数（GET）`,
-    `const total = await window.Molecule.api.${sampleTableName}.count({ where: { ... } });`,
+    `// src/lib/api.js — auto-generated flat request functions (one per API route)`,
+    `import { ${[
+      "list",
+      "get",
+      "insert",
+      "update",
+      "delete",
+      "count",
+      ...(numericColumn ? (["increment"] as const) : []),
+    ]
+      .map((operation) => requestFns(operation as "list" | "get" | "insert" | "update" | "delete" | "count" | "increment"))
+      .join(", ")} } from "./lib/api.js";`,
+    "",
+    `// 列表（GET ${restBase}/${sampleTableName}）`,
+    `const rows = await ${requestFns("list")}({ where: { ${sampleColumns[0]?.name ?? "id"}: ${JSON.stringify(Object.values(sampleRow)[0] ?? "sample")} }, order: "created_at:desc", limit: 50 });`,
+    `// 单条（GET …/${sampleTableName}/{id}）`,
+    `const row = await ${requestFns("get")}(id);`,
+    `// 新增（POST …/${sampleTableName}）`,
+    `const created = await ${requestFns("insert")}(${JSON.stringify(sampleRow, null, 2)});`,
+    `// 更新（PATCH …/${sampleTableName}/{id}）`,
+    `const updated = await ${requestFns("update")}(id, { ... });`,
+    `// 删除（DELETE …/${sampleTableName}/{id}）`,
+    `await ${requestFns("delete")}(id);`,
+    `// 计数（GET …/${sampleTableName}/count）`,
+    `const total = await ${requestFns("count")}({ where: { ... } });`,
     ...(numericColumn
-      ? [`// 原子递增（POST）`, `const incremented = await window.Molecule.api.${sampleTableName}.increment(id, "${numericColumn}", 1);`]
+      ? [`// 原子递增（POST …/${sampleTableName}/{id}/increment）`, `const incremented = await ${requestFns("increment")}(id, "${numericColumn}", 1);`]
       : []),
+    "",
+    `// Each generated function calls window.Molecule.api.${sampleTableName}.<method>() underneath.`,
   ].join("\n");
 
   const apiDoc = `# App API / Server Contract
@@ -256,13 +277,14 @@ export function buildServerContractFiles(input: {
    - Body: \`{ method, table, args }\` with \`list/get/insert/update/delete/count/increment\`.
    - Still available through \`window.Molecule.db\`; App API handlers call it internally.
 
-The registry, HTTP dispatcher, this document, \`openapi.json\`, \`schema.json\` and the
-injected client SDK are all generated from the same route definitions.
+The registry, HTTP dispatcher, this document, \`openapi.json\`, \`schema.json\`, the
+auto-generated \`src/lib/api.js\` request functions and the injected client SDK are all
+generated from the same route definitions.
 
 ## Registered routes
 
-| Method | Path | Generated SDK request method | Summary |
-|---|---|---|---|
+| Method | Path | Request function (src/lib/api.js) | Underlying SDK | Summary |
+|---|---|---|---|---|
 ${routeRows}
 
 ## Routes by table
@@ -282,10 +304,14 @@ ${tableSections}
 All routes return \`{ "ok": true, "result": … }\` on success and
 \`{ "ok": false, "error": "…" }\` with HTTP 400/404/500 on failure.
 
-## Generated SDK methods
+## Generated request functions (src/lib/api.js)
 
-\`window.Molecule.api\` is generated per app from the registered routes — there is no
-generic path-based client call needed; every API has its own request method:
+The platform generates \`src/lib/api.js\` at commit time: **one flat request function per
+API route**, e.g. \`list_films()\`, \`get_films()\`, \`create_films()\`, \`update_films()\`,
+\`delete_films()\`, \`count_films()\`, \`increment_films()\`. Each function calls
+\`window.Molecule.api.<table>.<method>()\` underneath, which sends requests through the
+iframe bridge to the registered REST routes. Import and call these functions in React
+components; do not edit \`src/lib/api.js\` (it is regenerated on every commit).
 
 \`\`\`js
 ${sdkExamples}
@@ -298,7 +324,8 @@ does not use browser \`fetch\` directly.
 
 \`\`\`text
 React component
-  → window.Molecule.api.${sampleTableName}.list(...)   # dedicated request method
+  → ${requestFns("list")}(...)                          # generated flat request function in src/lib/api.js
+  → window.Molecule.api.${sampleTableName}.list(...)    # underlying namespaced client
   → postMessage to AppFrame (host page)
   → ${restBase}/${sampleTableName}                     # registered REST route
   → App API handler → original Data API → parameterized SQL
@@ -329,6 +356,7 @@ Generated by **Milo** as a Vite + React (JSX) project.
 ├─ package.json             React + Vite project manifest
 ├─ vite.config.js
 ├─ src/                     React source (real project files)
+│  └─ lib/api.js            Auto-generated request functions (one per API route; read-only)
 └─ server/                  Platform-managed interface contract (this folder)
    ├─ README.md
    ├─ api.md                Registered REST App API + SDK request methods
@@ -339,9 +367,12 @@ Generated by **Milo** as a Vite + React (JSX) project.
 ## Frontend
 
 - React 19 + Vite, written as real multi-file JSX.
-- Data access uses the generated, per-API SDK methods, e.g.
-  \`window.Molecule.api.${sampleTableName}.list()\`; each REST route has a dedicated
-  request method. \`window.Molecule.db\` remains available for low-level access.
+- Data access imports the auto-generated flat request functions from \`src/lib/api.js\`,
+  e.g. \`list_${sampleTableName}()\`, \`create_${sampleTableName}(row)\`,
+  \`update_${sampleTableName}(id, patch)\`, \`delete_${sampleTableName}(id)\`; one function per
+  registered API route. They call \`window.Molecule.api.<table>.<method>()\` underneath.
+  \`src/lib/api.js\` is regenerated on commit and should not be edited.
+  \`window.Molecule.db\` remains available for low-level access.
 - Styles live in \`src/styles.css\`; components are split under \`src/components/\`.
 
 ## Backend
@@ -352,10 +383,10 @@ The server is **managed by the Milo platform**; no Node process is deployed here
 - **Data API (original lower-level endpoint):** \`POST ${dataEndpoint}\`
 - **Database:** dedicated Postgres schema \`${schemaName}\`
 - **Contract:** \`server/api.md\`, \`server/openapi.json\`, \`server/schema.json\`
-- **Transport:** React → generated \`window.Molecule.api.<table>.<method>()\` → iframe bridge → App API → Data API → Postgres
+- **Transport:** React → generated request function in \`src/lib/api.js\` → \`window.Molecule.api.<table>.<method>()\` → iframe bridge → App API → Data API → Postgres
 
-Every registered REST route maps to one generated SDK request method; both the HTTP
-layer and the client SDK are derived from the same route table. This gives the project
+Every registered REST route maps to exactly one generated request function; HTTP routes,
+OpenAPI, api.md and \`src/lib/api.js\` are all derived from the same route table. This gives the project
 a clear frontend/server interface without per-app server deployment or credentials.
 
 ## Public page

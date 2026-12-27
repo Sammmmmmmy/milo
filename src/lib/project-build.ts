@@ -229,7 +229,13 @@ export async function validateAndBuildProject(filesInput: ProjectFiles): Promise
       continue;
     }
     if (!SOURCE_EXTENSIONS.has(extension)) continue;
-    if (/Molecule\s*\.\s*(?:db|api)\b/.test(content)) usesPersistence = true;
+    if (
+      file !== "src/lib/api.js" &&
+      (/Molecule\s*\.\s*(?:db|api)\b/.test(content) ||
+        /from\s+["'][^"']*lib\/api(?:\.js)?["']/.test(content))
+    ) {
+      usesPersistence = true;
+    }
     errors.push(...checkImports(file, content));
     const loader = extension === ".tsx" ? "tsx" : extension === ".ts" ? "ts" : extension === ".jsx" ? "jsx" : "js";
     let transformed: string;
@@ -251,7 +257,7 @@ export async function validateAndBuildProject(filesInput: ProjectFiles): Promise
   }
 
   if (!usesPersistence) {
-    errors.push("The app must persist data through the generated API client (window.Molecule.api.<table>.<method>) or window.Molecule.db; no source file references either.");
+    errors.push("The app must persist data through the generated request functions in src/lib/api.js (e.g. list_films) or the injected SDK (window.Molecule.api / window.Molecule.db); no source file references either.");
   }
 
   if (errors.length) return { ok: false, errors: Array.from(new Set(errors)) };
