@@ -411,7 +411,6 @@ export default function CodeViewer({
   const { language, t } = useLanguage();
   const isProject = Boolean(files && Object.keys(files).length);
   const [collapsed, setCollapsed] = useState<Record<string, boolean>>({});
-  const [rootCollapsed, setRootCollapsed] = useState(false);
   const [copied, setCopied] = useState(false);
   const [exporting, setExporting] = useState(false);
 
@@ -609,33 +608,19 @@ export default function CodeViewer({
       <div className="flex min-h-0 flex-1">
         <aside className="flex w-48 shrink-0 flex-col border-r border-slate-200 bg-[#fbfcfe] sm:w-64">
           <div className="scrollbar-thin min-h-0 flex-1 overflow-y-auto p-2">
-            <button
-              type="button"
-              onClick={() => setRootCollapsed((previous) => !previous)}
-              aria-expanded={!rootCollapsed}
-              className="flex w-full items-center gap-1.5 rounded-md px-1.5 py-1 text-left text-[11px] font-bold text-slate-700 hover:bg-slate-100"
-            >
-              <span className="w-3 text-[9px] text-slate-400">{rootCollapsed ? "▸" : "▾"}</span>
-              <span className="grid h-4 w-4 shrink-0 place-items-center rounded bg-indigo-100 text-[9px] text-indigo-600">
-                ▱
-              </span>
-              <span className="truncate">{tree.name}</span>
-            </button>
-            {!rootCollapsed ? (
-              <div>
-                {tree.children.map((child) => (
-                  <TreeItem
-                    key={child.path}
-                    node={child}
-                    depth={1}
-                    activePath={activeFile?.path ?? ""}
-                    collapsed={collapsed}
-                    onToggle={toggleFolder}
-                    onOpen={openFile}
-                  />
-                ))}
-              </div>
-            ) : null}
+            <div className="space-y-0.5">
+              {tree.children.map((child) => (
+                <TreeItem
+                  key={child.path}
+                  node={child}
+                  depth={0}
+                  activePath={activeFile?.path ?? ""}
+                  collapsed={collapsed}
+                  onToggle={toggleFolder}
+                  onOpen={openFile}
+                />
+              ))}
+            </div>
           </div>
           <div className="shrink-0 border-t border-slate-200 bg-white p-2">
             <button
