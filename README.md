@@ -40,7 +40,8 @@
 - **真实 Vite + React 多文件项目**：`package.json`、`vite.config.js`、`index.html`、`src/main.jsx`、`src/App.jsx`、`src/components/*`、`src/styles.css` 均为真实源文件；平台用 esbuild 构建预览；代码面板展示真实文件树，不再从 HTML 拆 CSS/JS。
 - **C 工具集（15 / 14）**：Milo：`read_project_state / read_artifact / read_current_app / list_files / read_file / search_files / write_file / edit_file / delete_file / check_app / commit_version / save_artifact / commit_schema / query_app_data / spawn_worker`；worker 按 capabilities 派生（read 6 / artifact 1 / schema 1 / app 5 / data 1 = 14），永不含 `spawn_worker`。`pnpm test:allowlist` 断言 Milo 15、worker 14、read=6、read+app=11、全能力=14。
 - **工作区 + 显式版本**：运行从当前版本初始化 staging workspace；`write_file` 新建/完整重写，`edit_file` 用 SEARCH/REPLACE（`old_string` 必须唯一匹配），`delete_file` 删除；`check_app` 校验 + esbuild 试构建；`commit_version` 收尾成不可变版本；默认不公开，公开发布仍由用户在 UI 点击「发布」。运行结束未提交改动丢弃。
-- **项目内 `server/` 契约**：`commit_version` 自动生成 `server/README.md`、`api.md`、`openapi.json`、`schema.json`（来自真实 projectId / Data API / 当前 schema）；代码面板以“平台托管”标识展示；模型不能写 `server/`。
+- **注册式 App API + 扁平 request 函数**：在原有 `POST /api/apps/:id/data`（Data API）之上，按 schema 注册 REST 路由（`GET/POST/PATCH/DELETE /api/apps/:id/api/<table>...`）；每个 API 对应一个生成在 `src/lib/api.js` 的 request 函数（如 `list_films(options?) → window.Molecule.api.films.list(options)`）；handler 复用 `queryAppData`；`server/api.md`、`openapi.json`、`schema.json` 与 `src/lib/api.js` 全部由同一注册表生成；`src/lib/api.js` 只读、随版本保存/回滚。
+- **项目内 `server/` 契约**：`commit_version` 自动生成 `server/README.md`、`api.md`、`openapi.json`、`schema.json`；代码面板以“平台托管”标识展示；模型不能写 `server/`；它是接口契约/文档，实际服务端由平台 App API + Data API 承载。
 - **真实数据持久化**：每个应用拥有独立 Postgres schema（`app_<projectId>`）；生成应用通过 `window.Molecule.db` 读写自己的数据。
 - **版本历史 / 回滚 / 公开链接**：`commit_version` 创建版本（files + html + server 契约）；回滚只回代码与契约；`/p/<projectId>` 匿名访问，与构建台共享数据；发布在 UI 手动操作。
 - **无登录**：没有账号系统；右上角/首页没有登录入口。
