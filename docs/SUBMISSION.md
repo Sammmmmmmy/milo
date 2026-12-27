@@ -47,7 +47,7 @@ Milo 是一个用自然语言生成 Web 应用的 Multi-Agent 产品。生成物
 1. 打开在线 Demo，新建应用（例如：“做一个 2048 游戏”或“做一个私人电影节网站”），等待生成。
 2. 在预览里直接操作；2048 需要先点一下游戏区域再按方向键（或使用屏幕按钮）。
 3. 展开“执行过程”，查看 Milo 的旁白、文件工具调用、worker、`check_app` 与 `commit_version`。
-4. 打开“代码”Tab：左侧是真实项目文件树；`src/` 是 React 源码，`server/` 是平台托管服务端契约（标注“平台托管”）。
+4. 打开“代码”Tab：左侧是 VS Code 风格的单一项目根文件树，可逐级展开/折叠；`src/` 是 React 源码，`server/` 是平台托管服务端契约（标注“平台托管”）；底部「导出项目」可下载源码 + 契约 zip。
 5. 发一条局部修改（例如改标题），Milo 会用 `search_files → read_file → edit_file → check_app → commit_version` 直接保存新版本；公开发布仍由用户点击“发布”。
 6. 打开“版本”Tab 可回滚；回滚后代码、`server/` 契约与数据模型一起回退，数据不回滚。
 7. 可直接查看两个已发布线上示例：
@@ -254,7 +254,7 @@ generated-project/
 - **2048 直接编辑**：Milo 用 `search_files ×2 → read_file ×2 → edit_file ×2 → check_app → commit_version` 修改标题/最高分标签；v2 保存成功，公开链接仍是 v1，手动点击「发布 v2」后公开页更新。期间发现并修复最高分异步写入乱序问题（并发 update 改为串行队列）。
 - **私人电影节 2026（线上）**：生成 24 个真实文件（App、AddFilmForm、FilmList、FilmCard、RatingStars、TypeFilter、ConfirmDialog、Layout + 独立 CSS）；添加《花样年华》《星际穿越》、标记已看、5 星评分、自定义删除确认弹窗、刷新后保留；发布后公开页可访问。
 - **平台问题修复**：表单在 sandbox iframe 中因缺 `allow-forms` 被拦截；已为 AppFrame 增加 `allow-forms`，CSP 仍为 `form-action 'none'`；修复后电影节表单添加正常。
-- **代码面板 / server 契约**：2048 项目代码面板展示真实 `./`、`src/`、`src/components/`、`server/`（平台托管）；`server/api.md` 显示真实 endpoint、方法映射、请求示例；`server/openapi.json` / `schema.json` 为真实 schema 生成。
+- **代码面板 / server 契约**：2048 项目代码面板为**单一项目根 + 嵌套文件树**（`2048` → `src` → `components`、`server`、根文件），文件夹可展开/折叠；「导出项目」生成 `2048-v2.zip`（17 个真实文件，含 `server/` 契约）；`server/api.md` 显示真实 endpoint、方法映射、请求示例；`server/openapi.json` / `schema.json` 为真实 schema 生成。
 - **版本/回滚**：v1 ↔ v2 回滚均正常，`files` 保留 17 个；公开版本保持不变直到手动发布。
 - **兼容性**：旧单文件电影项目仍可预览（本地验证）；旧版本 `files = null` 走虚拟视图；新项目走 React 真实文件。
 - **线上状态**：首页、电影节公开页、2048 公开页、`/api/health`、`/api/projects` 均 200；GitHub public。

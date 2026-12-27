@@ -191,25 +191,219 @@ function buildProjectFiles(files: Record<string, string>): VirtualFile[] {
     });
 }
 
-function groupFiles(files: VirtualFile[]): Array<{ dir: string; files: VirtualFile[] }> {
-  const groups = new Map<string, VirtualFile[]>();
+type TreeFile = { type: "file"; name: string; path: string; file: VirtualFile };
+type TreeFolder = {
+  type: "folder";
+  name: string;
+  path: string;
+  platform?: boolean;
+  children: TreeNode[];
+};
+type TreeNode = TreeFile | TreeFolder;
+
+const FOLDER_ORDER = ["src", "server"];
+
+function buildTree(files: VirtualFile[], rootName: string): TreeFolder {
+  const root: TreeFolder = { type: "folder", name: rootName, path: "", children: [] };
   for (const file of files) {
-    const index = file.path.lastIndexOf("/");
-    const dir = index >= 0 ? file.path.slice(0, index) : "";
-    const list = groups.get(dir) ?? [];
-    list.push(file);
-    groups.set(dir, list);
+    const segments = file.path.split("/");
+    let current = root;
+    for (let index = 0; index < segments.length - 1; index += 1) {
+      const segment = segments[index];
+      if (!segment) continue;
+      const folderPath = segments.slice(0, index + 1).join("/");
+      let child = current.children.find(
+        (node): node is TreeFolder => node.type === "folder" && node.path === folderPath,
+      );
+      if (!child) {
+        child = {
+          type: "folder",
+          name: segment,
+          path: folderPath,
+          platform: segment === "server",
+          children: [],
+        };
+        current.children.push(child);
+      }
+      current = child;
+    }
+    current.children.push({
+      type: "file",
+      name: file.name,
+      path: file.path,
+      file,
+    });
   }
-  const order = (dir: string) => {
-    if (dir === "") return 0;
-    if (dir === "src") return 1;
-    if (dir.startsWith("src/")) return 2;
-    if (dir === "server") return 4;
-    return 3;
+  const sortChildren = (folder: TreeFolder) => {
+    folder.children.sort((a, b) => {
+      if (a.type !== b.type) return a.type === "folder" ? -1 : 1;
+      if (a.type === "folder" && b.type === "folder") {
+        const order = FOLDER_ORDER.indexOf(a.name) - FOLDER_ORDER.indexOf(b.name);
+        return order !== 0 ? order : a.name.localeCompare(b.name);
+      }
+      const priority = priorityOf(a.path) - priorityOf(b.path);
+      return priority !== 0 ? priority : a.name.localeCompare(b.name);
+    });
+    for (const child of folder.children) {
+      if (child.type === "folder") sortChildren(child);
+    }
   };
-  return [...groups.entries()]
-    .map(([dir, groupFiles]) => ({ dir, files: groupFiles }))
-    .sort((a, b) => order(a.dir) - order(b.dir) || a.dir.localeCompare(b.dir));
+  sortChildren(root);
+  return root;
+}
+
+/** Tiny dependency-free ZIP (store method) for exporting the real project files. */
+function crc32(data: Uint8Array): number {
+  let crc = 0xffffffff;
+  for (let index = 0; index < data.length; index += 1) {
+    crc ^= data[index];
+    for (let bit = 0; bit < 8; bit += 1) {
+      crc = (crc >>> 1) ^ (crc & 1 ? 0xedb88320 : 0);
+    }
+  }
+  return (crc ^ 0xffffffff) >>> 0;
+}
+
+function makeZip(entries: Array<{ path: string; content: string }>): Blob {
+  const encoder = new TextEncoder();
+  const localParts: Uint8Array[] = [];
+  const centralParts: Uint8Array[] = [];
+  let offset = 0;
+  for (const entry of entries) {
+    const name = encoder.encode(entry.path);
+    const data = encoder.encode(entry.content);
+    const crc = crc32(data);
+    const local = new Uint8Array(30 + name.length);
+    const localView = new DataView(local.buffer);
+    localView.setUint32(0, 0x04034b50, true);
+    localView.setUint16(4, 20, true);
+    localView.setUint16(6, 0x0800, true);
+    localView.setUint16(8, 0, true);
+    localView.setUint16(10, 0, true);
+    localView.setUint16(12, 0, true);
+    localView.setUint32(14, crc, true);
+    localView.setUint32(18, data.length, true);
+    localView.setUint32(22, data.length, true);
+    localView.setUint16(26, name.length, true);
+    localView.setUint16(28, 0, true);
+    local.set(name, 30);
+    localParts.push(local, data);
+
+    const central = new Uint8Array(46 + name.length);
+    const centralView = new DataView(central.buffer);
+    centralView.setUint32(0, 0x02014b50, true);
+    centralView.setUint16(4, 20, true);
+    centralView.setUint16(6, 20, true);
+    centralView.setUint16(8, 0x0800, true);
+    centralView.setUint16(10, 0, true);
+    centralView.setUint16(12, 0, true);
+    centralView.setUint16(14, 0, true);
+    centralView.setUint32(16, crc, true);
+    centralView.setUint32(20, data.length, true);
+    centralView.setUint32(24, data.length, true);
+    centralView.setUint16(28, name.length, true);
+    centralView.setUint16(30, 0, true);
+    centralView.setUint16(32, 0, true);
+    centralView.setUint16(34, 0, true);
+    centralView.setUint16(36, 0, true);
+    centralView.setUint32(38, 0, true);
+    centralView.setUint32(42, offset, true);
+    central.set(name, 46);
+    centralParts.push(central);
+    offset += local.length + data.length;
+  }
+  const centralSize = centralParts.reduce((sum, part) => sum + part.length, 0);
+  const end = new Uint8Array(22);
+  const endView = new DataView(end.buffer);
+  endView.setUint32(0, 0x06054b50, true);
+  endView.setUint16(4, 0, true);
+  endView.setUint16(6, 0, true);
+  endView.setUint16(8, entries.length, true);
+  endView.setUint16(10, entries.length, true);
+  endView.setUint32(12, centralSize, true);
+  endView.setUint32(16, offset, true);
+  endView.setUint16(20, 0, true);
+  return new Blob([...localParts, ...centralParts, end] as BlobPart[], {
+    type: "application/zip",
+  });
+}
+
+function TreeItem({
+  node,
+  depth,
+  activePath,
+  collapsed,
+  onToggle,
+  onOpen,
+  t,
+}: {
+  node: TreeNode;
+  depth: number;
+  activePath: string;
+  collapsed: Record<string, boolean>;
+  onToggle: (path: string) => void;
+  onOpen: (path: string) => void;
+  t: (key: string) => string;
+}) {
+  if (node.type === "file") {
+    const active = activePath === node.path;
+    return (
+      <button
+        type="button"
+        title={node.path}
+        onClick={() => onOpen(node.path)}
+        style={{ paddingLeft: 10 + depth * 14 }}
+        className={`flex w-full items-center gap-1.5 rounded-md py-1 pr-1.5 text-left text-[11px] transition ${
+          active ? "bg-indigo-50 font-semibold text-indigo-700" : "text-slate-600 hover:bg-slate-100"
+        }`}
+      >
+        <FileBadge file={node.file} />
+        <span className="truncate">{node.name}</span>
+      </button>
+    );
+  }
+  const isCollapsed = collapsed[node.path] === true;
+  return (
+    <div>
+      <button
+        type="button"
+        onClick={() => onToggle(node.path)}
+        aria-expanded={!isCollapsed}
+        style={{ paddingLeft: 8 + depth * 14 }}
+        className="flex w-full items-center gap-1.5 rounded-md py-1 pr-1.5 text-left text-[11px] font-semibold text-slate-600 hover:bg-slate-100"
+      >
+        <span className="w-3 text-[9px] text-slate-400">{isCollapsed ? "▸" : "▾"}</span>
+        <span className="grid h-4 w-4 shrink-0 place-items-center rounded bg-slate-200/70 text-[9px] text-slate-500">
+          ▱
+        </span>
+        <span className="truncate">{node.name}</span>
+        {node.platform ? (
+          <span
+            title={t("Auto-generated by the platform from the real Data API and current schema; not editable.")}
+            className="rounded bg-slate-100 px-1 py-0.5 text-[8px] font-semibold text-slate-500"
+          >
+            {t("Platform-managed")}
+          </span>
+        ) : null}
+      </button>
+      {!isCollapsed ? (
+        <div>
+          {node.children.map((child) => (
+            <TreeItem
+              key={child.path}
+              node={child}
+              depth={depth + 1}
+              activePath={activePath}
+              collapsed={collapsed}
+              onToggle={onToggle}
+              onOpen={onOpen}
+              t={t}
+            />
+          ))}
+        </div>
+      ) : null}
+    </div>
+  );
 }
 
 export default function CodeViewer({
@@ -229,8 +423,10 @@ export default function CodeViewer({
 }) {
   const { language, t } = useLanguage();
   const isProject = Boolean(files && Object.keys(files).length);
-  const [collapsedGroups, setCollapsedGroups] = useState<Record<string, boolean>>({});
+  const [collapsed, setCollapsed] = useState<Record<string, boolean>>({});
+  const [rootCollapsed, setRootCollapsed] = useState(false);
   const [copied, setCopied] = useState(false);
+  const [exporting, setExporting] = useState(false);
 
   const projectFiles = useMemo<VirtualFile[]>(() => {
     if (isProject && files) return buildProjectFiles(files);
@@ -295,7 +491,32 @@ export default function CodeViewer({
     return Array.from({ length: count }, (_, index) => index + 1).join("\n");
   }, [activeFile]);
 
-  const groups = useMemo(() => groupFiles(projectFiles), [projectFiles]);
+  const tree = useMemo(
+    () => buildTree(projectFiles, projectName || (language === "zh" ? "项目" : "project")),
+    [projectFiles, projectName, language],
+  );
+
+  function toggleFolder(path: string): void {
+    setCollapsed((previous) => ({ ...previous, [path]: !previous[path] }));
+  }
+
+  function exportProject(): void {
+    setExporting(true);
+    try {
+      const entries = projectFiles.map((file) => ({ path: file.path, content: file.content }));
+      const zip = makeZip(entries);
+      const url = URL.createObjectURL(zip);
+      const anchor = document.createElement("a");
+      anchor.href = url;
+      anchor.download = `${(projectName || "project").replace(/[^\w\u4e00-\u9fa5.-]+/g, "-")}-v${versionNumber}.zip`;
+      document.body.appendChild(anchor);
+      anchor.click();
+      anchor.remove();
+      URL.revokeObjectURL(url);
+    } finally {
+      window.setTimeout(() => setExporting(false), 400);
+    }
+  }
 
   function openFile(path: string): void {
     setOpenPaths((previous) => (previous.includes(path) ? previous : [...previous, path]));
@@ -399,60 +620,52 @@ export default function CodeViewer({
       </div>
 
       <div className="flex min-h-0 flex-1">
-        <aside className="scrollbar-thin flex w-44 shrink-0 flex-col gap-1 overflow-y-auto border-r border-slate-200 bg-[#fbfcfe] p-2 sm:w-56">
-          {groups.map((group) => {
-            const collapsed = collapsedGroups[group.dir] === true;
-            const isServer = group.dir === "server";
-            const label = group.dir === "" ? "./" : `${group.dir}/`;
-            const key = group.dir || "__root__";
-            return (
-              <div key={key}>
-                <button
-                  type="button"
-                  onClick={() => setCollapsedGroups((previous) => ({ ...previous, [key]: !collapsed }))}
-                  aria-expanded={!collapsed}
-                  className="flex w-full items-center gap-1.5 rounded-md px-1.5 py-1 text-left text-[11px] font-semibold text-slate-600 hover:bg-slate-100"
-                >
-                  <span className="w-3 text-[9px] text-slate-400">{collapsed ? "▸" : "▾"}</span>
-                  <span className="grid h-4 w-4 place-items-center rounded bg-slate-200/70 text-[9px] text-slate-500">
-                    ▱
-                  </span>
-                  <span className="truncate">{label}</span>
-                  {isServer ? (
-                    <span
-                      title={t("Auto-generated by the platform from the real Data API and current schema; not editable.")}
-                      className="rounded bg-slate-100 px-1 py-0.5 text-[8px] font-semibold text-slate-500"
-                    >
-                      {t("Platform-managed")}
-                    </span>
-                  ) : null}
-                  <span className="ml-auto text-[10px] font-normal text-slate-400">
-                    {group.files.length}
-                  </span>
-                </button>
-                {!collapsed ? (
-                  <div className="ml-3 flex flex-col gap-0.5 border-l border-slate-100 pl-2">
-                    {group.files.map((file) => (
-                      <button
-                        key={file.path}
-                        type="button"
-                        title={file.path}
-                        onClick={() => openFile(file.path)}
-                        className={`flex w-full items-center gap-2 rounded-md px-1.5 py-1 text-left text-[11px] transition ${
-                          activeFile?.path === file.path
-                            ? "bg-indigo-50 font-semibold text-indigo-700"
-                            : "text-slate-600 hover:bg-slate-100"
-                        }`}
-                      >
-                        <FileBadge file={file} />
-                        <span className="truncate">{file.name}</span>
-                      </button>
-                    ))}
-                  </div>
-                ) : null}
+        <aside className="flex w-48 shrink-0 flex-col border-r border-slate-200 bg-[#fbfcfe] sm:w-64">
+          <div className="scrollbar-thin min-h-0 flex-1 overflow-y-auto p-2">
+            <button
+              type="button"
+              onClick={() => setRootCollapsed((previous) => !previous)}
+              aria-expanded={!rootCollapsed}
+              className="flex w-full items-center gap-1.5 rounded-md px-1.5 py-1 text-left text-[11px] font-bold text-slate-700 hover:bg-slate-100"
+            >
+              <span className="w-3 text-[9px] text-slate-400">{rootCollapsed ? "▸" : "▾"}</span>
+              <span className="grid h-4 w-4 shrink-0 place-items-center rounded bg-indigo-100 text-[9px] text-indigo-600">
+                ▱
+              </span>
+              <span className="truncate">{tree.name}</span>
+            </button>
+            {!rootCollapsed ? (
+              <div>
+                {tree.children.map((child) => (
+                  <TreeItem
+                    key={child.path}
+                    node={child}
+                    depth={1}
+                    activePath={activeFile?.path ?? ""}
+                    collapsed={collapsed}
+                    onToggle={toggleFolder}
+                    onOpen={openFile}
+                    t={t}
+                  />
+                ))}
               </div>
-            );
-          })}
+            ) : null}
+          </div>
+          <div className="shrink-0 border-t border-slate-200 bg-white p-2">
+            <button
+              type="button"
+              onClick={exportProject}
+              disabled={exporting}
+              className="flex w-full items-center justify-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2 py-1.5 text-[11px] font-semibold text-slate-700 shadow-sm transition hover:border-indigo-200 hover:bg-indigo-50 hover:text-indigo-700 disabled:opacity-60"
+            >
+              <svg viewBox="0 0 24 24" aria-hidden className="h-3.5 w-3.5" fill="none" stroke="currentColor" strokeWidth="1.8">
+                <path d="M12 3v12" />
+                <path d="m7 10 5 5 5-5" />
+                <path d="M5 21h14" />
+              </svg>
+              {exporting ? t("Exporting…") : t("Export project")}
+            </button>
+          </div>
         </aside>
 
         <div className="flex min-h-0 min-w-0 flex-1 flex-col">
