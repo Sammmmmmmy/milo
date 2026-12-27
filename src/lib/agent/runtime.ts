@@ -143,15 +143,15 @@ const PLATFORM_RULES = `Platform rules (must follow):
 - Data schema is additive-only: existing tables and columns cannot be removed or have their types changed.
 - Data model limits: at most 4 tables, 8 columns each. Allowed column types: text, integer, number, boolean, timestamp. Table/column names: lower snake_case. Do not declare id or created_at; the runtime adds "id" (uuid string) and "created_at" (timestamptz ISO string) automatically.
 - No foreign keys and no database constraints beyond the platform defaults.
-- AI QA/review agents are not available. Validate your work yourself with check_app before commit_version.`;
+- AI QA/review agents are not available, but check_app/commit_version automatically run a headless runtime smoke test: the built app is mounted in jsdom with a mock SDK, a few arrow-key and safe-button interactions are executed, and any uncaught runtime error fails the check. This catches runtime crashes that a successful build does not. Treat smoke-test errors as bugs: fix them and re-run check_app before commit_version. A passing smoke test is not a full E2E test; also review logic and edge cases yourself.`;
 
 const WORKSPACE_RULES = `Project workspace workflow (must follow):
 - Each run edits a staging workspace seeded from the current committed version. File tools only change this workspace; they do NOT create versions.
 - Inspect before changing: use list_files, read_file and search_files. Never guess file contents.
 - New files or complete rewrites: write_file with the COMPLETE content. Targeted edits to an existing file: prefer edit_file; old_string must match character-for-character (including indentation/whitespace) and match exactly once unless replace_all is true. Include enough surrounding context; do not use write_file for small edits.
 - Use delete_file only when a file should be removed. Never write server/, app/server/ or the generated api.js (new layout: app/src/api/request.js); the platform generates the interface layer (request.js + api.md + openapi.json + schema.json) automatically.
-- After editing, run check_app (dry-run validation + esbuild build). If it returns errors, fix them and run check_app again.
-- When all edits are complete and check_app passes, call commit_version with a concise user-facing summary (1–2 sentences). commit_version validates/builds, generates the server/ contract and creates an immutable version. It does NOT publish the public link; the user publishes manually in the UI.
+- After editing, run check_app (dry-run validation + esbuild build + headless runtime smoke test: mount, arrow keys, safe button clicks with a mock SDK, capturing uncaught errors). If it returns errors, fix them and run check_app again. Do not commit while the runtime smoke test fails; runtime errors must be fixed, not ignored.
+- When all edits are complete and check_app passes (including the runtime smoke test), call commit_version with a concise user-facing summary (1–2 sentences). commit_version validates/builds, runs the smoke test, generates the interface layer/contract and creates an immutable version. It does NOT publish the public link; the user publishes manually in the UI.
 - Call commit_version only when the work is complete; do not commit half-finished work. If it returns errors, fix them and call it again. Uncommitted workspace changes are discarded at run end.
 - For a new app or a schema change, call commit_schema before commit_version.
 - Legacy single-HTML projects: read_current_app returns the old html; rebuild the app as a Vite + React project in the workspace before commit_version (commit_version accepts React projects only).
@@ -428,6 +428,7 @@ Working rules:
 - If the project already has a schema and you change it, submit the COMPLETE desired schema (all existing tables/columns unchanged, plus only additions). Existing tables/columns cannot be removed or retyped.
 - check_app and commit_version return { ok: false, errors } on validation/build problems. Read the errors, fix them, and retry. Do not repeat the same invalid call or commit half-finished work.
 - Preserve existing functionality; do not rewrite unrelated parts. When the current project is included above, start from those files.
+- check_app now includes a headless runtime smoke test (mount + arrow keys + safe button clicks with a mock SDK). If it reports a runtime error, fix the bug and re-run check_app; never commit while the smoke test fails. A build passing is not enough.
 - The commit_version summary must be concise and user-facing: 1–2 sentences, ideally under 180 characters, describing what changed. Do not put root-cause analysis or long bullet lists in the version summary; put detailed notes in your final reply.
 - Data access: import and call the generated per-API request functions from app/src/api/request.js (older layouts: app/frontend/src/api/request.js or src/lib/api.js) — one function per route, e.g. list_films / get_films / create_films / update_films / delete_films / count_films / increment_films. Do not edit the generated request.js; do not call fetch for data.
 - For one-vote-per-browser or similar behavior, use window.Molecule.visitorId as voter_key; do not create a device/voter/identity table or use localStorage for identity.

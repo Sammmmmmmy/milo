@@ -3,11 +3,13 @@ import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { validateSourceCode } from "./app-validation";
+import { smokeTestApp } from "./runtime-smoke";
 import {
   frontendRoot,
   isGeneratedApiWrapperPath,
   layoutForFiles,
 } from "./project-layout";
+import type { SchemaSnapshot } from "./types";
 
 export type ProjectFiles = Record<string, string>;
 
@@ -149,7 +151,10 @@ function detectEntry(indexHtml: string, relFiles: Record<string, string>): strin
   return "src/main.jsx";
 }
 
-export async function validateAndBuildProject(filesInput: ProjectFiles): Promise<ProjectBuildResult> {
+export async function validateAndBuildProject(
+  filesInput: ProjectFiles,
+  options?: { schema?: SchemaSnapshot },
+): Promise<ProjectBuildResult> {
   const errors: string[] = [];
   if (!filesInput || typeof filesInput !== "object" || Array.isArray(filesInput)) {
     return { ok: false, errors: ["files must be an object mapping project paths to file contents."] };
@@ -370,6 +375,21 @@ export async function validateAndBuildProject(filesInput: ProjectFiles): Promise
     }
     if (html.length > 600_000) {
       return { ok: false, errors: [`Built app is too large (${html.length} chars); simplify the project.`] };
+    }
+    // Runtime smoke test: mount in a headless DOM with a mock SDK and exercise
+    // keyboard + safe button interactions. Catches runtime crashes that esbuild
+    // cannot (for example, a game crashing on the first arrow-key press).
+    if (options?.schema) {
+      const smoke = await smokeTestApp(html, options.schema);
+      if (!smoke.ok) {
+        return {
+          ok: false,
+          errors: [
+            ...smoke.errors,
+            "Fix the runtime error above, then run check_app again before commit_version. The runtime smoke test mounts the app, presses arrow keys and clicks safe buttons with a mock data SDK.",
+          ],
+        };
+      }
     }
     return { ok: true, html, files, entry: entryPath, bytes: html.length };
   } catch (error) {

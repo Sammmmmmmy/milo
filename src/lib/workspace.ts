@@ -247,7 +247,7 @@ async function currentProjectAndBuild(projectId: string) {
   const state = await getWorkspace(projectId);
   const project = await getProject(projectId);
   if (!project) return { ok: false as const, errors: ["Project not found"] };
-  const built = await validateAndBuildProject(state.files);
+  const built = await validateAndBuildProject(state.files, { schema: project.schemaSnapshot });
   return { ok: true as const, state, project, built };
 }
 
