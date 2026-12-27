@@ -248,6 +248,7 @@ const zh: Record<string, string> = {
   "Lead / worker activity": "Lead / Worker 活动",
   "Lead orchestration": "Lead 编排",
   Serial: "串行",
+  Done: "完成",
   "Serial execution": "串行",
   "Single writer": "单写者",
   "Worker tasks": "Worker 任务",

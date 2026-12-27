@@ -152,7 +152,8 @@ DeepSeek API（deepseek-v4-pro / deepseek-flash）
   | schema | commit_schema（只增校验） |
   | app | write_app（结构校验 + 建版本） |
   | data | query_app_data（只读，P1） |
-- **只读并行 + reason + save_artifact（2026-12-27，当前）**：只读 worker（无 app/schema）不拿项目锁，可在同一 step 并发；writer 仍走锁；`spawn_worker.reason` 显示；`save_artifact` 加入 Milo 白名单；时间线给并发 worker 标 `并行`，按 spawn 顺序匹配 worker_started。真实并行审查 run：两个 worker 11.12s 同时开始、33.48s / 39.23s 分别结束；Milo 直接 save_artifact 验证；工作流画布暂不表达并发。
+- **工作流并发拓扑（2026-12-27，当前）**：`WorkflowCanvas.groupWorkers` 根据 worker 事件 seq 检测重叠；并行 worker 并排居中、边标「并行」、节点徽标、Lead 显示并行数；串行仍单列链。并行审查 run 验证两 worker 并排（x=-184/184）+ 2 条并行边；Team Polls v8 串行 run 验证 3 节点/2 边（创建/串行）；截图 `final-workflow-parallel-zh.png`。
+- **只读并行 + reason + save_artifact（2026-12-27，当前）**：只读 worker（无 app/schema）不拿项目锁，可在同一 step 并发；writer 仍走锁；`spawn_worker.reason` 显示；`save_artifact` 加入 Milo 白名单；时间线给并发 worker 标 `并行`，按 spawn 顺序匹配 worker_started。真实并行审查 run：两个 worker 11.12s 同时开始、33.48s / 39.23s 分别结束；Milo 直接 save_artifact 验证；工作流画布已支持并行分组（见「工作流并发拓扑」）。
 - **工具白名单单一来源**：`src/lib/agent/tool-registry.ts` 定义 `TOOL_REGISTRY`（capability/label/description）、`CAPABILITY_TOOLS`（从 registry 派生）、`LEAD_TOOL_NAMES`（8 个，含 `save_artifact` / `query_app_data`）；worker 工具工厂 map 由 TypeScript 保证每个 worker 工具都有实现；worker prompt 的 requiredTools、Lead prompt 工具清单、`tool-labels` 均由 registry 派生；`pnpm test:allowlist` 断言白名单。
 - **统一写入流水线 + 写者串行**：`makeCommitSchemaTool` / `makeWriteAppTool` 由 Lead 与 worker 共用；Lead 调用时带项目锁；writer worker（app/schema）在 spawn 的项目锁内；只读 worker 不拿项目锁、可在同一 step 并发（Lead `toolCallConcurrency: 3`）；同一时刻只有一个写入者，不做并行写/冲突合并。
 - **委派 reason**：`spawn_worker.reason` 写入 `worker_started` 事件并显示在 `委派给 X — 原因`；只读并行时按 spawn 顺序匹配 `worker_started`，避免连续 spawn 导致角色/reason 错位。
@@ -236,7 +237,7 @@ DeepSeek API（deepseek-v4-pro / deepseek-flash）
 - **主对话 + 受限专家 worker（2026-12-27，当前）**：按 Claude Code main conversation + subagents 重构：Lead 增加 `read_current_app` / `commit_schema` / `write_app`；`commit_schema`、`write_app` 抽成共享工厂；worker read 能力增加 `read_current_app`；Lead prompt 改为 player-coach 决策表（直接回答 / 自己改 / 委派）；Lead 8 steps、输出 16k；时间线新增读取当前应用/提交数据模型/写入应用与 `直接修改并回复`。真实测试：改标题 → Milo 直接改 v3（0 worker）；加 rating 字段 → Milo 直接 commit_schema + write_app v4（0 worker）；新建待办 → worker v1；worker 路径正常；临时新应用已清理。
 - **Milo 过程旁白（2026-12-27，当前）**：Lead 的 `onLanguageModelCallEnd` 在模型响应返回后、工具执行前读取 `content` 里的 text 与 tool-call part，把含工具调用的中间文本以 `lead_note` 事件持久化（不包含最终回复）；`RunExecution` 将 `lead_note` 与 `lead_tool` 按事件顺序合并在同一个 Milo 时间线 item 中，因此读取后、委派前的话会出现在正确位置。Prompt 要求每次工具调用前用一句自然语言说明在做什么/为什么；读状态或 artifact 时先单独读，再说一句再委派。不是工具、不改工具集、不展示隐藏 CoT；旧 run 不会补；直接回答且无工具调用时没有旁白。
 - 结果预览：该 run 创建的最高版本以现有版本卡展示在 Milo 对话框内（版本号、真实版本摘要、字节数、预览）；不展示 v7 → v8 链；点击预览切到右侧预览面板。
-- 旧版 Working Process（Lead 编排 + worker lane/卡片）已移除；旧版全屏工作流页与聊天区工作流入口已移除。工作流画布仍按 Milo → worker 1 → worker 2 串行链展示（边标「创建」/「串行」）；当前单写者仍顺序执行（最多 3 worker），不做并行调度。
+- 旧版 Working Process（Lead 编排 + worker lane/卡片）已移除；旧版全屏工作流页与聊天区工作流入口已移除。工作流画布按 `worker_started/worker_finished` 的 seq 区间分组：重叠的只读 worker 并排同一层、边标「并行」、节点带 `并行` 徽标；串行 worker 仍画链（边标「创建/串行」）；当前只读可并行，writer 仍串行（最多 3 active），不做并行写。
 - `commit_schema` → Data 面板展示表结构；`write_app` 成功 → version card / 版本历史 / 回滚 / 发布。
 - 视觉系统：平台主色 indigo（用户气泡、Milo、主按钮、版本卡、选中态）；卡片白/浅灰底；emerald/amber/red 只用于状态点（成功/运行中/失败）；生成应用 v5 主按钮/强调色改为 indigo。
 - 动态工作流：构建台右侧「工作流」Tab 使用 React Flow 画布（Milo 节点 + 动态 worker 任务节点，拖拽/平移/缩放/小地图/节点详情，2s 轮询、自动跟随最新 run）。只读回放；独立的全屏工作流页已移除。

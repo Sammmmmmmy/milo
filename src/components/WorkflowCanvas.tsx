@@ -30,6 +30,7 @@ import type {
 const NODE_WIDTH = 320;
 const ROW_Y = 280;
 const CHAIN_STEP = 320;
+const COL_GAP = 48;
 
 function asString(value: unknown): string {
   return typeof value === "string" ? value : "";
@@ -64,6 +65,46 @@ function taskTools(taskId: string, events: AgentEvent[]): string[] {
         .filter(Boolean),
     ),
   );
+}
+
+type WorkerGroup = {
+  tasks: AgentTask[];
+  parallel: boolean;
+};
+
+/**
+ * Group workers by actual runtime overlap: a worker that starts before the
+ * previous group finishes is part of the same parallel group. Writer workers
+ * are serialized by the runtime, so they naturally land in separate groups.
+ */
+function groupWorkers(tasks: AgentTask[], events: AgentEvent[]): WorkerGroup[] {
+  const started = new Map<string, number>();
+  const finished = new Map<string, number>();
+  for (const event of events) {
+    if (!event.taskId) continue;
+    if (event.type === "worker_started") started.set(event.taskId, event.seq);
+    if (event.type === "worker_finished") finished.set(event.taskId, event.seq);
+  }
+  const farFuture = 1_000_000_000;
+  const items = tasks.map((task, index) => {
+    const hasStart = started.has(task.id);
+    const start = started.get(task.id) ?? farFuture + index * 2;
+    const end = finished.get(task.id) ?? (hasStart ? farFuture : start + 1);
+    return { task, start, end, index };
+  });
+  items.sort((a, b) => (a.start === b.start ? a.index - b.index : a.start - b.start));
+
+  const groups: Array<{ tasks: AgentTask[]; maxEnd: number }> = [];
+  for (const item of items) {
+    const current = groups[groups.length - 1];
+    if (current && item.start < current.maxEnd) {
+      current.tasks.push(item.task);
+      current.maxEnd = Math.max(current.maxEnd, item.end);
+    } else {
+      groups.push({ tasks: [item.task], maxEnd: item.end });
+    }
+  }
+  return groups.map((group) => ({ tasks: group.tasks, parallel: group.tasks.length > 1 }));
 }
 
 function initials(name: string): string {
@@ -115,6 +156,7 @@ function LeadNode({ data, selected }: NodeProps) {
   const run = data.run as WorkflowRun;
   const tools = (data.tools as string[]) ?? [];
   const workerCount = Number(data.workerCount ?? 0);
+  const parallelWorkerCount = Number(data.parallelWorkerCount ?? 0);
   const workerLabel =
     workerCount === 0
       ? t("Direct")
@@ -153,6 +195,7 @@ function LeadNode({ data, selected }: NodeProps) {
         ))}
         <span className="ml-auto text-[10px] font-semibold text-indigo-600">
           {workerLabel}
+          {parallelWorkerCount > 0 ? ` · ${t("Parallel")}` : ""}
         </span>
       </div>
     </div>
@@ -174,6 +217,7 @@ function WorkerNode({ data, selected }: NodeProps) {
     typeof resultVersion.number === "number" ? resultVersion.number : null;
   const duration = durationSeconds(task.createdAt, task.finishedAt);
   const objective = task.workerSpec?.objective ?? "";
+  const parallel = data.parallel === true;
 
   return (
     <div
@@ -202,7 +246,14 @@ function WorkerNode({ data, selected }: NodeProps) {
             <h3 className="text-[13px] font-bold leading-5 text-slate-900">
               {task.roleTitle}
             </h3>
-            <StatusPill status={task.status} />
+            <span className="flex items-center gap-1">
+              {parallel ? (
+                <span className="rounded-full bg-violet-50 px-1.5 py-0.5 text-[9px] font-semibold text-violet-700 ring-1 ring-violet-100">
+                  {t("Parallel")}
+                </span>
+              ) : null}
+              <StatusPill status={task.status} />
+            </span>
           </div>
         </div>
       </div>
@@ -399,57 +450,101 @@ export default function WorkflowCanvas({ projectId }: { projectId: string }) {
     );
     const leadId = `lead-${run.id}`;
 
-    // Workers execute strictly one after another (single-writer runtime), so
-    // the canvas renders a serial chain rather than parallel branches.
+    // Layout by actual concurrency: read-only workers may overlap and are
+    // placed side by side under Milo; writer workers stay in serial rows.
+    const groups = groupWorkers(runTasks, runEvents);
+    const parallelWorkers = groups
+      .filter((group) => group.parallel)
+      .reduce((count, group) => count + group.tasks.length, 0);
+    const groupByTask = new Map<string, WorkerGroup>();
+    for (const group of groups) {
+      for (const task of group.tasks) groupByTask.set(task.id, group);
+    }
+
+    const workerNodes: Node[] = [];
+    groups.forEach((group, groupIndex) => {
+      const count = group.tasks.length;
+      const totalWidth = count * NODE_WIDTH + (count - 1) * COL_GAP;
+      const startX = NODE_WIDTH / 2 - totalWidth / 2;
+      group.tasks.forEach((task, index) => {
+        workerNodes.push({
+          id: `worker-${task.id}`,
+          type: "worker",
+          position: {
+            x: startX + index * (NODE_WIDTH + COL_GAP),
+            y: ROW_Y + groupIndex * CHAIN_STEP,
+          },
+          data: {
+            task,
+            events: runEvents,
+            artifacts: runArtifacts,
+            runStatus: run.status,
+            parallel: group.parallel,
+          },
+          style: { width: NODE_WIDTH },
+        });
+      });
+    });
+
     const nextNodes: Node[] = [
       {
         id: leadId,
         type: "lead",
         position: { x: 0, y: 0 },
-        data: { run, tools: runLeadTools, workerCount: runTasks.length },
+        data: {
+          run,
+          tools: runLeadTools,
+          workerCount: runTasks.length,
+          parallelWorkerCount: parallelWorkers,
+        },
         style: { width: NODE_WIDTH },
       },
-      ...runTasks.map((task, index) => ({
-        id: `worker-${task.id}`,
-        type: "worker",
-        position: {
-          x: 0,
-          y: ROW_Y + index * CHAIN_STEP,
-        },
-        data: {
-          task,
-          events: runEvents,
-          artifacts: runArtifacts,
-          runStatus: run.status,
-        },
-        style: { width: NODE_WIDTH },
-      })),
+      ...workerNodes,
     ];
 
-    const nextEdges: Edge[] = runTasks.map((task, index) => ({
-      id: `edge-${run.id}-${task.id}`,
-      source:
-        index === 0
-          ? leadId
-          : `worker-${runTasks[index - 1]?.id ?? task.id}`,
-      target: `worker-${task.id}`,
-      sourceHandle: "out",
-      targetHandle: "in",
-      type: "smoothstep",
-      animated: run.status === "running",
-      style: { stroke: "#a5b4fc", strokeWidth: 1.5 },
-      markerEnd: {
-        type: MarkerType.ArrowClosed,
-        color: "#818cf8",
-        width: 14,
-        height: 14,
-      },
-      label: index === 0 ? t("spawns") : t("Serial"),
-      labelStyle: { fill: "#6366f1", fontSize: 9, fontWeight: 600 },
-      labelBgStyle: { fill: "#eef2ff", stroke: "#c7d2fe", strokeWidth: 1 },
-      labelBgPadding: [4, 2] as [number, number],
-      labelBgBorderRadius: 4,
-    }));
+    const nextEdges: Edge[] = [];
+    groups.forEach((group, groupIndex) => {
+      const previousGroup = groups[groupIndex - 1];
+      const sources =
+        groupIndex === 0
+          ? [{ id: leadId }]
+          : (previousGroup?.tasks ?? []).map((task) => ({ id: `worker-${task.id}` }));
+      const label =
+        groupIndex === 0
+          ? group.parallel
+            ? t("Parallel")
+            : t("spawns")
+          : group.parallel
+            ? t("Parallel")
+            : previousGroup?.parallel
+              ? t("Done")
+              : t("Serial");
+      for (const source of sources) {
+        for (const task of group.tasks) {
+          nextEdges.push({
+            id: `edge-${run.id}-${source.id}-${task.id}`,
+            source: source.id,
+            target: `worker-${task.id}`,
+            sourceHandle: "out",
+            targetHandle: "in",
+            type: "smoothstep",
+            animated: run.status === "running",
+            style: { stroke: "#a5b4fc", strokeWidth: 1.5 },
+            markerEnd: {
+              type: MarkerType.ArrowClosed,
+              color: "#818cf8",
+              width: 14,
+              height: 14,
+            },
+            label,
+            labelStyle: { fill: "#6366f1", fontSize: 9, fontWeight: 600 },
+            labelBgStyle: { fill: "#eef2ff", stroke: "#c7d2fe", strokeWidth: 1 },
+            labelBgPadding: [4, 2] as [number, number],
+            labelBgBorderRadius: 4,
+          });
+        }
+      }
+    });
 
     setNodes((previous) => {
       const previousById = new Map(previous.map((node) => [node.id, node]));
@@ -493,6 +588,10 @@ export default function WorkflowCanvas({ projectId }: { projectId: string }) {
     if (count === 1) return t("1 worker");
     return t("{count} workers", { count });
   }
+
+  const hasParallelWorkers = selectedRun
+    ? groupWorkers(selectedRun.tasks, selectedRun.events).some((group) => group.parallel)
+    : false;
 
   if (loading && runs.length === 0) {
     return (
@@ -638,6 +737,7 @@ export default function WorkflowCanvas({ projectId }: { projectId: string }) {
         ) : null}
         <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[10px] font-medium text-slate-500">
           {workerLabel(tasks.length)}
+          {hasParallelWorkers ? ` · ${t("Parallel")}` : ""}
         </span>
         <span className="ml-auto flex items-center gap-1.5">
           <button

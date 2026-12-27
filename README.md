@@ -16,7 +16,7 @@
 
 ![Milo runs two read-only audit workers in parallel with reasons](spikes/screenshots/final-builder-parallel-audit-zh.png)
 
-![Workflow canvas with Milo and two workers](spikes/screenshots/final-workflow-milo-zh.png)
+![Workflow canvas with two parallel read-only audit workers](spikes/screenshots/final-workflow-parallel-zh.png)
 
 ![Published Team Polls app (v6, Chinese)](spikes/screenshots/final-public-v6-zh.png)
 
@@ -59,7 +59,7 @@
 - **统一视觉配色**：平台主色 indigo（用户气泡、Milo、主按钮、版本卡、选中态）；卡片白/浅灰底；emerald/amber/red 只用于状态点（成功/运行中/失败）；生成应用 v5 主按钮与强调色改为 indigo。
 - **对话图片上传（多模态）**：构建台输入框左下角「图片」按钮，支持选择、粘贴、拖拽 PNG/JPG/WebP/GIF，最多 4 张；大图会先在浏览器压缩到最长边 1600px 的 JPEG。图片随消息存进 `messages.images`、显示在对话里；含图对话自动切换到 `deepseek-v4-flash-vision-exp`，Milo 和 worker 都能看图；后续纯文字追问仍可引用最近的图片。图片是对话输入，不会成为应用的独立素材，也不是 AI 生图/素材库功能。
 - **中英文切换**：首页/构建台右上角可切换 `中文` / `EN`；通过 cookie 记忆，优先跟随浏览器 `Accept-Language`，服务端初始渲染不闪烁。界面、执行过程、版本区、Data 区均已翻译；新生成的应用文案与 Milo 回复跟随当前语言（旧应用内容不会自动翻译）。
-- **动态工作流（构建台「工作流」Tab + 无限画布）**：构建台右侧标签栏新增「工作流」，点开是 React Flow 无限画布：**Milo 节点 + 运行时生成的 worker 任务节点**，支持拖拽/平移/缩放/小地图/缩放控制；点击节点打开详情面板（objective、tools、summary、artifact、最终回复）。工具栏可切换 run、自动跟随最新运行、2s 轮询实时刷新。数据来自 `agent_runs` / `agent_tasks` / `agent_events` / `artifacts`，不改变 Agent 运行时。
+- **动态工作流（构建台「工作流」Tab + 无限画布）**：构建台右侧标签栏新增「工作流」，点开是 React Flow 无限画布：**Milo 节点 + 运行时生成的 worker 任务节点**。画布按真实并发分组：只读 worker 重叠执行时并排放在同一层，Milo→worker 边标「并行」，节点带 `并行` 标记，Lead 节点显示「2 个 worker · 并行」；writer 仍按 Milo → worker 串行链展示，边标「创建 / 串行」。支持拖拽/平移/缩放/小地图/缩放控制；点击节点打开详情面板（objective、tools、summary、artifact、最终回复）。工具栏可切换 run、自动跟随最新运行、2s 轮询实时刷新、并行标记。数据来自 `agent_runs` / `agent_tasks` / `agent_events` / `artifacts`，不改变 Agent 运行时。
 - **Atoms 风格 Code 视图**：`app/` 文件夹 + 文件标签 + 行号 + 语法高亮（highlight.js）+ 复制/下载/下载单文件应用。当前生成物是单文件 HTML，因此 `app/styles.css`、`app/app.js`、`app/schema.json`、`app/README.md` 是**虚拟拆分视图**；`app/index.html` 是唯一构建产物。内联 SVG 仍保留在 `index.html` 中，Code 视图不单独展示 `assets/` 文件夹（源码里没有独立素材目录）。界面会明确标注“单文件应用 · 虚拟视图”。
 
 ---
@@ -168,6 +168,7 @@ pnpm build && pnpm start
 
 - **首页重做（2026-12-27，当前）**：Next.js 风格浅色极简——白底、细网格、居中大标题、黑字 + 单一蓝色强调、扁平白色输入卡和应用卡片；**无黑色背景、无渐变光晕、无渐变文字/按钮、无 3D**；去掉品牌副标题、右上角标签、顶部说明条、`无需登录。`、应用区说明等文案；保留标题、输入表单、示例与「你的应用」；中英文与移动端无横向溢出验证通过。
 - **小屏堆叠布局修复（2026-12-27，当前）**：<1024px 时构建台改为上下堆叠；原先右侧预览区只有 `min-h-[70vh]` 且 `flex-1` 覆盖高度，iframe 退化为默认 150px，预览下方出现大片空白。改为右侧 `h-[70vh] min-h-[420px] shrink-0`、`lg:flex-1` 后，iframe 在 900 / 627 / 390 宽度下分别为 548 / 523 / 484px，正常填满预览区；桌面端行布局不变。
+- **工作流并发拓扑（2026-12-27，当前）**：`groupWorkers` 用 `worker_started` / `worker_finished` 的 `seq` 判断重叠；重叠 worker 并排同一层、Milo→worker 边标「并行」、节点带 `并行` 徽标、Lead 显示「2 个 worker · 并行」；串行 run 仍按单列链 + 「创建/串行」边（Team Polls v8 验证 3 节点 2 边）。并行审查 run 验证：2 个 worker 并排 x=-184/184，2 条「并行」边；工具栏显示 2 个 worker · 并行。截图 `final-workflow-parallel-zh.png`。
 - **只读并行 + reason + Milo save_artifact（2026-12-27，当前）**：`spawn_worker` 增加 `reason`（worker_started 落库并显示在委派行）；只读 worker 不拿项目锁、可在同一 step 并发；writer 仍走项目锁；`save_artifact` 抽成共享工厂并加入 Milo 白名单（8 工具）；时间线按 spawn/worker_started 顺序匹配并给并发 worker 标 `并行`。真实并行审查 run：2 个只读 worker 在 11.12s 同时开始，33.48s / 39.23s 分别结束；reason、并行标记、最终汇总正常；Milo 直接 `save_artifact` 验证成功；临时项目已清理。
 - **工具白名单 registry（2026-12-27，当前）**：新增 `src/lib/agent/tool-registry.ts`；worker 工具集改为由 capabilities 经 registry 生成（工厂 map 由 TypeScript 保证每个工具都有实现），prompt `requiredTools` 与 Lead 工具清单从 registry 派生，`tool-labels` 从 registry 取 label；Milo 增加只读 `query_app_data`；`pnpm test:allowlist` 通过。真实测试：数据问答「有多少本书」→ Milo 直接 `query_app_data`，0 worker；新建书签应用 → Milo 说明“保持干净上下文”并委派「极简书签应用构建员」worker（commit_schema + write_app），v1；临时项目已清理。
 - **主对话 + 受限专家 worker（2026-12-27，当前）**：按 Claude Code main conversation + subagents 架构：Milo 获得 `read_current_app` + `commit_schema` + `write_app`（+ 原有 `read_project_state/read_artifact/spawn_worker`），worker 保留 capabilities 白名单（读工具新增 `read_current_app`）；`write_app`/`commit_schema` 抽成共享工厂，Lead 与 worker 共用校验、版本事件、单写者锁；Lead prompt 改为 player-coach 决策表；时间线新增「读取当前应用 / 提交数据模型 / 写入应用」与 `直接修改并回复`。真实测试：改标题/副标题 → Milo 直接改，0 worker，v3；加 rating 字段 → Milo 直接 `commit_schema + write_app`，0 worker，v4；新建待办应用 → 仍委派「待办应用构建员」worker，v1；worker 路径在新共享工厂下正常。临时新应用已清理。
@@ -187,7 +188,7 @@ pnpm build && pnpm start
 - 多 worker 展示（2026-12-27）：真实 2-worker run（「页脚改造规划师」先产出 artifact →「页脚实现工程师」改代码）→ v6 页脚新增「由 Molecule 生成」；Working Process 显示 2 条 Lead 编排 + 2 个 worker lane，summary 默认折叠（`[false,false]`），点击可展开；roster 显示 Lead + 2 个 worker；发布 v6，页脚/indigo 主按钮/5 个 SVG/一票逻辑正常。
 - 动态工作流页（2026-12-27）：10 次真实 run 均可切换；v4 run 展示动态角色「配色与样式更新工程师」、工具 `read_project_state` / `write_app`、14 条事件、版本 v4、最终回复与时间线；v5 run 展示「配色统一工程师」；v6/v8 run 展示双 worker 的串行链；v1 run 展示 schema revision 1；图片问答 run 展示 Lead 直接处理（0 worker）；运行期间新 run 通过轮询自动出现；中英文和构建台入口正常。
 - 工作流 Tab 无限画布（2026-12-27）：构建台右侧「工作流」Tab 渲染 React Flow；默认自动跟随有 worker 的 v8 run（Pink Theme UI Worker → English Localization Worker），画布显示 Lead + 2 个 worker 的串行链（3 节点、2 条边：创建 → 串行）；滚轮缩放、小地图、Controls、节点详情、run 下拉均正常；中英文标签正常，无页面错误。
-- 串行可视化修正（2026-12-27，历史）：此前画布把串行的 Pink v7 → English v8 画成 Lead 下的并行分支；当时改为串行链。当前运行时已允许**只读 worker 并行**、写者仍串行；工作流画布仍按任务序号画成链，尚未可视化并发（时间线用 `并行` 标记表达）。
+- 串行可视化修正（2026-12-27，历史）：此前画布把串行的 Pink v7 → English v8 画成 Lead 下的并行分支；当时改为串行链。当前已进一步支持**只读 worker 并行**，工作流画布会按真实事件区间把重叠 worker 并排展示并标 `并行`；writer 仍串行画链。
 - UI 细节打磨（2026-12-27）：roster 单行平铺/横向滑动、无「智能体」标签；自定义 run 下拉（无原生 select、无冗长选项）；公开链接/发布/刷新按钮统一风格；移除提示性/解释性文案；自定义 Worker 总结折叠箭头；中英文与 run 切换、自动跟随回归通过。
 - 已知限制见下文。
 
@@ -282,7 +283,7 @@ docs/                            技术方案与 Agent 架构
 - **Code 视图是虚拟拆分**：`styles.css` / `app.js` 从 `index.html` 中提取，并非磁盘上的多文件项目；`app/index.html` 是唯一构建产物。生成物保持单文件 HTML，不升级为多文件 file bundle；Code 视图只做文件夹形式展示。
 - **内联素材不单独展示**：应用中的 SVG / 图片以内联形式存在 `index.html` 中，Code 视图不创建 `assets/` 文件夹；不能引用外部图片/CDN。现有投票应用 v6 的中文界面内含 5 个内联 SVG 装饰，但它们不是独立文件。
 - **语言**：平台 UI 支持中文/English；Milo 的旁白和最终回复、worker 的 roleTitle / objective / instructions / artifact、worker 过程总结、版本摘要以及生成应用 UI 文案都跟随当前语言；技术标识符（表名/列名/SDK 方法名）保留英文；已有版本不会自动重写。
-- **写者串行，只读可并行**：app/schema 写入由项目锁串行化（Milo 与 writer worker 共用）；read / artifact / data 只读 worker 可在同一 step 并行（最多 3 个 active）。工作流画布仍按任务序号画成链，尚未表达并发；时间线对并发 worker 标 `并行`。写入不做乐观锁/分支合并。
+- **写者串行，只读可并行**：app/schema 写入由项目锁串行化（Milo 与 writer worker 共用）；read / artifact / data 只读 worker 可在同一 step 并行（最多 3 个 active）。工作流画布按 `worker_started/worker_finished` 事件区间分组：重叠 worker 并排并标 `并行`；串行 worker 仍画链并标 `创建/串行`；时间线同样标 `并行`。写入不做乐观锁/分支合并。
 - **品牌迁移边界**：产品名已改为 Milo；运行时 SDK 标识符仍为 `window.Molecule.*`（兼容旧应用）；历史版本 v1–v8 的生成应用页脚仍是旧名 Molecule，尚未重写历史版本。
 - **对话区只展示最新一轮执行过程**：聊天区只保留消息历史，最新 run 的 tasks/events 用于执行过程；更早 run 的完整任务/工具/最终回复在「工作流」Tab 回放；刷新后不保留旧版展开状态。
 - **小屏仍是堆叠布局**：<1024px 时聊天区和预览区上下排列，需要滚动查看预览；本次修复了预览 iframe 高度和下方空白，但没有做移动端专属的输入/标签/手势优化。
