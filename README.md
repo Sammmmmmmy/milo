@@ -31,8 +31,7 @@
 
 ## 功能
 
-- **对话生成应用**：用户描述需求 → Milo 先规划（`save_plan`）→ 运行时创建 worker。
-- **显式规划**：Milo 在创建任何 worker 前必须先调用 `save_plan`，输出一句话摘要 + 1–3 个有序步骤；计划持久化为 `plan_created` 事件，显示在执行过程顶部和工作流 Lead 节点详情中；只展示用户可读的任务计划，不暴露隐藏思维链。未调用 `save_plan` 时 `spawn_worker` 会被拒绝；Lead 上限 8 steps。
+- **对话生成应用**：用户描述需求 → Milo 决定任务 → 运行时创建 worker。
 - **动态 worker roster**：worker 的 role、objective、instructions、capabilities 由 Milo 生成，不写死固定角色；UI 显示当前 run 的动态 roster。
 - **单文件应用**：生成物是一个自包含 HTML 文件，CSS/JS 内联，无外部资源/CDN。
 - **真实数据持久化**：每个应用拥有独立 Postgres schema（`app_<projectId>`）；生成应用通过 `window.Molecule.db` 读写自己的数据。
@@ -80,7 +79,7 @@ Browser (builder + preview)
   └─ Public page /p/[id] (published version, same SDK bridge)
         │
 Next.js (Vercel AI SDK ToolLoopAgent)
-  ├─ Milo (runtime role Lead; only fixed agent): read_project_state / read_artifact / save_plan / spawn_worker
+  ├─ Milo (runtime role Lead; only fixed agent): read_project_state / read_artifact / spawn_worker
   ├─ Worker (fresh ToolLoopAgent per task):
   │     read: read_project_state / read_artifact
   │     artifact: save_artifact
@@ -103,7 +102,7 @@ Postgres
 ### 数据流（一次生成）
 
 1. `POST /api/projects/[id]/chat` 创建 user message + `agent_runs`，返回 SSE。
-2. Milo 读取项目状态/历史，先调用 `save_plan` 写入结构化计划（一句话摘要 + 1–3 个步骤，落库为 `plan_created` 事件），再生成 `WorkerSpec` 并调用 `spawn_worker`。
+2. Milo 读取项目状态/历史，生成 `WorkerSpec`，调用 `spawn_worker`。
 3. 运行时创建 task、生成新的 `ToolLoopAgent`，只授予 capabilities 对应的工具；事件写入 `agent_events` 并实时 SSE。
 4. worker 调 `commit_schema`（如需）与 `write_app`；`write_app` 校验通过后创建 `versions` 行，`current_version_id` 指向它。
 5. Milo 汇总，写入 assistant message；SSE 结束；UI 刷新状态、版本与预览。
@@ -155,7 +154,6 @@ pnpm build && pnpm start
 > 以下为历史与当前验证记录；旧记录中的 `Lead` 是 Milo 的内部角色名，`Working Process` / worker lane 是旧版对话 UI，已被当前执行过程 UI 取代。
 
 - **首页重做（2026-12-27，当前）**：Next.js 风格浅色极简——白底、细网格、居中大标题、黑字 + 单一蓝色强调、扁平白色输入卡和应用卡片；**无黑色背景、无渐变光晕、无渐变文字/按钮、无 3D**；去掉品牌副标题、右上角标签、顶部说明条、`无需登录。`、应用区说明等文案；保留标题、输入表单、示例与「你的应用」；中英文与移动端无横向溢出验证通过。
-- **显式规划（2026-12-27，当前）**：新增 Lead `save_plan` 工具与 `plan_created` 事件；未保存计划时 `spawn_worker` 返回错误；计划显示在执行过程顶部（一句话摘要 + 1–3 步）和 Lead 节点详情；Lead 上限 8 steps。本地真实生成待办清单（39s）验证：事件顺序 `save_plan` → `plan_created` → `spawn_worker` → worker → version；UI 显示「规划 / 目标 / 执行过程 / 总结」；临时项目已清理。
 - **执行过程滚动 + 版本摘要完整（2026-12-27，当前）**：移除摘要内联展开按钮；执行过程最高 420px、内部滚动，底部淡出渐变在未到底时显示、滚到底隐藏；版本卡与 worker 总结完整展示（保留 Markdown）；worker prompt 要求 `write_app` 版本摘要简洁（1–2 句、≤180 字符），详细根因放最终回复。验证 Team Polls（执行区 873px 内容/420px 视口、滚动到底渐变消失）与电影项目（736px/420px、v3 完整版本摘要）。
 - **品牌更名（2026-12-27，当前）**：产品名由 Molecule 改为 **Milo**；页面标题、首页/构建台 Logo、Code 视图虚拟 README、Agent prompt、README/技术文档同步；为兼容已生成应用，`window.Molecule.db` / `window.Molecule.visitorId` 标识符保留。历史生成应用 v1–v8 的页脚仍为旧品牌，后续新生成/修改生效。
 - **对话区重做（2026-12-27，当前）**：Milo 命名；默认折叠 `查看执行过程`，展开为 `收起执行过程`；左侧单竖线 + 每个 worker 一根横线，横线与名字后的状态点对齐；状态点绿/橙/红；worker 分支只展示目标、执行过程（实际工具调用，如写入应用）、总结；版本 v8 现有版本卡内嵌在 Milo 对话框内；移除旧 Working Process、worker 卡片、`1/2` 序号、`串行` 文案、聊天区工作流入口；真实 v8 run 与一次临时新应用 live run 验证（运行中橙色点、成功后折叠、版本卡、预览、工作流 Milo 节点、中英文）；临时项目已清理。
@@ -256,7 +254,7 @@ docs/                            技术方案与 Agent 架构
 - **单实例/串行**：每个项目用进程内锁串行化 worker；单机演示足够；多实例部署需要换成 DB advisory lock。
 - **写锁与多标签页**：同一项目同时发起多个 run 的行为未做互斥；P0 假定单用户。
 - **成本**：用量记录在 `agent_runs.usage` / `agent_tasks.usage`；未做成本上限/配额 UI；一次生成约 60k tokens，一次编辑约 30k tokens（观测值）。
-- **运行时限制**：单次 run 有 step/worker 上限（Milo 8 steps、worker 10 steps、最多 3 workers、每个 run 300s 目标）；复杂需求可能需要多轮对话。
+- **运行时限制**：单次 run 有 step/worker 上限（Milo 6 steps、worker 10 steps、最多 3 workers、每个 run 300s 目标）；复杂需求可能需要多轮对话。
 - **无登录/无所有权**：任何知道 `/projects/<id>` 的人都可以编辑/发布；这是“无登录 + 单用户 Demo”的取舍。
 - **生成应用功能**：不支持任意 npm、后端服务、WebSocket、外部网络；仅单文件 HTML + 平台 SDK。
 - **Code 视图是虚拟拆分**：`styles.css` / `app.js` 从 `index.html` 中提取，并非磁盘上的多文件项目；`app/index.html` 是唯一构建产物。生成物保持单文件 HTML，不升级为多文件 file bundle；Code 视图只做文件夹形式展示。

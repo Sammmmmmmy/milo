@@ -41,7 +41,7 @@ Browser
   └─ 公开页 /p/<projectId>（已发布版本，同一套 SDK）
 
 Next.js
-  ├─ Milo（固定编排者）：read_project_state / read_artifact / save_plan / spawn_worker
+  ├─ Milo（固定编排者）：read_project_state / read_artifact / spawn_worker
   ├─ Worker（每次新建）：read / artifact / schema / app / data 能力
   ├─ Data API（参数化 SQL、schema 校验）
   └─ 版本 / 发布 / 回滚
@@ -53,8 +53,7 @@ Postgres
 
 ### 2.2 动态 Agent：只固定 Milo，worker 运行时生成
 
-- **Milo** 是唯一的固定编排者；不直接写代码或 schema，只负责理解需求、制定计划、创建 worker、验收结果和最终回复。
-- 在创建任何 worker 前，Milo 必须先调用 `save_plan`：输出一句话摘要 + 1–3 个有序步骤，持久化为 `plan_created` 事件并显示给用户；未保存计划时 `spawn_worker` 会被拒绝。这个计划是用户可读的任务计划，不暴露隐藏思维链。
+- **Milo** 是唯一的固定编排者；不直接写代码或 schema，只负责理解需求、拆分任务、创建 worker、验收结果和最终回复。
 - worker 的 `roleTitle`、`objective`、`instructions`、`capabilities` 由 Milo 在调用 `spawn_worker` 时生成，保存在 `agent_tasks.worker_spec`，**代码里没有 Emma / Bob / Alex 之类的固定角色名单**。
 - worker 是 fresh agent：只拿到自己的能力对应的工具、自己的任务说明、项目状态和显式传入的 artifact，不继承完整聊天记录。
 - capability 目录固定，构成安全边界：
@@ -89,14 +88,14 @@ Postgres
 - 最新一轮对话：用户消息 → Milo 回复；默认折叠「查看执行过程」，只显示状态点（绿成功 / 橙运行中 / 红失败）和耗时。
 - 展开后：
   - 左侧一根竖线对齐最外层执行过程
-  - 顶部先展示「规划」：一句话摘要 + 有序步骤；然后是 Milo 的实际工具动作（读取项目状态、创建 worker 等，普通文本行 + 扳手 icon）
+  - Milo 的实际工具动作（读取项目状态、创建 worker 等）是普通文本行 + 扳手 icon
   - 每个 worker 是一根横线连出的缩进分支，状态点是名字后的红 / 橙 / 绿点
   - worker 分支只展示：目标 → 执行过程（实际工具调用，如写入应用）→ 总结
   - 不再使用 worker 卡片、tabs、capability 列表或「串行」文字
 - 执行过程内容超过 **420px** 时在区域内滚动；未滚到底时底部显示淡出渐变，滚到底后渐变隐藏。
 - 版本卡摘要和 worker 总结**完整展示**，保留 Markdown；worker prompt 要求 `write_app` 版本摘要简洁（1–2 句、尽量 ≤180 字符），详细根因放到最终回复。
 - 版本卡内嵌在 Milo 对话框中：版本号、完整摘要、预览；不展示字节数；不展示 v7 → v8 中间链。
-- 工作流 Tab 保留 React Flow 无限画布：Milo 节点 + 动态 worker 节点，串行链，支持拖拽、缩放、小地图、节点详情、run 切换、自动跟随、2s 轮询；Lead 节点详情中也会展示本次 `plan_created` 规划。
+- 工作流 Tab 保留 React Flow 无限画布：Milo 节点 + 动态 worker 节点，串行链，支持拖拽、缩放、小地图、节点详情、run 切换、自动跟随、2s 轮询。
 - Code 视图提供虚拟 `app/` 文件夹（`index.html`、`styles.css`、`app.js`、`schema.json`、`README.md`），但生成物始终是单文件 HTML；不创建 `assets/`。
 - 对话支持图片上传（最多 4 张，压缩后存 `messages.images`，含图时使用 vision 模型）；支持中英文切换。
 
@@ -138,8 +137,8 @@ Postgres
   - Atoms 风格虚拟 Code 视图
   - Data 面板与 schema 迭代
   - 中英文界面
-  - 新对话区（Milo、显式规划、执行过程分支、状态点、滚动 + 淡出、版本卡内嵌对话框、完整摘要）
-- ✅ **动态 Agent 与显式规划**：Milo 固定；创建 worker 前必须 `save_plan` 输出计划（摘要 + 1–3 步）；worker 由 Milo 运行时生成；没有固定角色名单；计划显示在执行过程与工作流 Lead 节点详情。
+  - 新对话区（Milo、执行过程分支、状态点、滚动 + 淡出、版本卡内嵌对话框、完整摘要）
+- ✅ **动态 Agent**：Milo 固定；worker 由 Milo 运行时生成；没有固定角色名单。
 - ✅ **确定性校验与沙箱**：`write_app` 校验、iframe 沙箱、postMessage SDK 桥、参数化 Data API。
 - ✅ **无登录**：首页、构建台、公开页均无需注册。
 - ✅ **工程交付**：`pnpm build`、`tsc --noEmit` 通过；README / 技术方案 / Agent 架构文档；GitHub 公开仓库；Railway 部署。
@@ -167,7 +166,6 @@ Postgres
 - 真实生成：Team Polls 从 v1 到 v8，包含 schema、投票数据、版本、发布与回滚验证；当前版本 v8，已发布 v6。
 - 动态 Agent：真实双 worker run（Pink Theme UI Worker → English Localization Worker）；v4/v5 动态角色与工具；图片问答 Lead 直接处理（0 worker）。
 - 新对话区：真实 v8 run 与一次临时新应用 live run 验证通过（运行中橙色状态点、成功后自动折叠、版本卡、预览、工作流 Milo 节点、中英文）；临时项目已清理。
-- 显式规划：本地真实生成待办清单（39s）验证 `save_plan` → `plan_created` → `spawn_worker` → worker → v1；执行过程显示「规划 / 目标 / 执行过程 / 总结」；未保存计划时 `spawn_worker` 返回错误；临时项目已清理。
 - 执行过程滚动：Team Polls 内容 873px / 视口 420px，滚动到底渐变消失；电影项目 736px / 420px；版本 v3 完整摘要正常展示。
 - 工作流画布：3 节点、2 条边（Milo → Pink → English），自动跟随、run 切换、节点详情正常。
 - 线上：首页 `200`、标题 `Milo — Atoms Demo`；`/api/health` `200`（数据库连接正常）、`/api/projects` `200`；线上真实生成 run 成功；Railway 使用 Node 22.24.0。

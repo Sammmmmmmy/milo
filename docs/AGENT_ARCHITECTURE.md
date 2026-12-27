@@ -167,14 +167,14 @@ Lead 的任务复杂度判断、worker 数量和角色命名都是模型决策�
 | app | `write_app` | 校验 HTML 完整性和基本结构；保存新 version；单写者 |
 | data | `query_app_data` | 只读；P1 |
 
-- Lead 的工具只有：`read_project_state`、`read_artifact`、`save_plan`、`spawn_worker`（历史设计里还有 `finish`，当前实现由最终回复结束）；**没有写工具**。创建 worker 前必须先用 `save_plan` 保存一句话摘要 + 1–3 步的计划（`plan_created` 事件），计划显示在对话执行过程与工作流 Lead 节点详情；未保存时 `spawn_worker` 被拒绝。
+- Lead 的工具只有：`get_project_state`、`read_artifact`、`spawn_worker`、`finish`；**没有写工具**。
 - Worker 的工具由 capabilities 精确派生；**没有 `spawn_worker`**。
 - Worker 不能发布、不能读取系统密钥、不能使用 shell/任意网络/任意 SQL；生成应用仍运行在 sandbox iframe 中，通过受控数据 API 访问自己的 schema。
 - 没有 AI QA；`write_app`/`commit_schema` 只做确定性校验。
 
 ### 4.7 运行控制
 
-- P0（当前实现）：Milo 最多 3 个 worker、8 steps；每个 worker 最多 10 steps；整体 run 预算 ≤ 300s；Lead 在创建 worker 前必须调用 `save_plan` 展示任务计划。
+- P0：Lead 最多创建 4 个 worker；普通请求通常 1–3 个；每个 worker 最多 6 步；整体 run 预算 ≤ 240s，Vercel 函数 `maxDuration = 300`。
 - 模型：DeepSeek；Lead 和写代码 worker 用 `deepseek-v4-pro`，只读分析/规划 worker 可用 `deepseek-flash`；都可配置。
 - 失败：工具错误回传给当前 worker，让它自行修正；若仍失败，worker 返回失败摘要，Lead 决定重试/换任务/结束；不保存半成品 version。
 - 每个 run 保存 trace、各任务结果和 token/耗时（P1 可加成本汇总）。
