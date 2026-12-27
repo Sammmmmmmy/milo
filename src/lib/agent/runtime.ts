@@ -131,7 +131,7 @@ const PLATFORM_RULES = `Platform rules (must follow):
 - No arbitrary server code. The platform generates the server/ contract folder automatically; do not create or edit server/ files. The backend is the platform Data API + per-app Postgres schema.
 - No login, signup, users, teams, accounts, sessions, or roles. All visitors share one dataset. Do not create users/teams/auth/device/voter/identity tables.
 - Per-browser behavior (for example one vote per poll per browser) must use the injected window.Molecule.visitorId as a value (for example a voter_key column in a votes table). Do not use localStorage, cookies, or a shared "device" row for identity. visitorId is not authentication.
-- Persist data ONLY through the injected API window.Molecule.db. Do not use localStorage, sessionStorage, indexedDB, cookies, fetch, XMLHttpRequest, WebSocket, EventSource, eval, new Function, dynamic import(), or access parent/top/document.cookie.
+- Data access: use the generated named client methods on \`window.Molecule.api\` (one request method per registered REST route, e.g. GET /api/apps/:id/api/films ↔ window.Molecule.api.films.list()). For a table named \`films\`, the methods are \`list / get / create / update / delete / count / increment\`; use \`window.Molecule.api.<table>.<method>\`. \`window.Molecule.db\` remains available as the original low-level SDK. Do NOT call fetch for data; do NOT use localStorage, sessionStorage, indexedDB, cookies, fetch, XMLHttpRequest, WebSocket, EventSource, eval, new Function, dynamic import(), or access parent/top/document.cookie.
 - Do not include your own Content-Security-Policy meta tag; the host injects CSP and the SDK.
 - Keep the project reasonable: at most 30 files, 120k characters per file, 400k total. Complete interactive, responsive UI; no placeholders; no dead code.
 - Data schema is additive-only: existing tables and columns cannot be removed or have their types changed.
@@ -151,16 +151,32 @@ const WORKSPACE_RULES = `Project workspace workflow (must follow):
 - Legacy single-HTML projects: read_current_app returns the old html; rebuild the app as a Vite + React project in the workspace before commit_version (commit_version accepts React projects only).
 - Do not paste full file contents into your final reply; summarize what changed.`;
 
-const SDK_REFERENCE = `Persistence API (injected into the app):
+const SDK_REFERENCE = `Injected client SDK (generated per app from the registered App API):
   window.Molecule.visitorId                                            // stable per-browser random id for per-browser features; NOT authentication
-  await window.Molecule.db.list(table, { where?, order?, limit? })   // order: { created_at: "desc" }; where: equality map; limit: 1..500
+
+  // Preferred: one generated request method per API route (GET/POST/PATCH/DELETE under the hood).
+  // For every table in the current schema, e.g. table "films":
+  await window.Molecule.api.films.list({ where?, order?, limit? })   // GET  /api/apps/:id/api/films; order string "created_at:desc"; limit 1..500
+  await window.Molecule.api.films.get(id)                            // GET  /api/apps/:id/api/films/:id
+  await window.Molecule.api.films.create(row)                        // POST /api/apps/:id/api/films
+  await window.Molecule.api.films.update(id, patch)                  // PATCH /api/apps/:id/api/films/:id
+  await window.Molecule.api.films.delete(id)                         // DELETE /api/apps/:id/api/films/:id
+  await window.Molecule.api.films.count({ where? })                  // GET  /api/apps/:id/api/films/count
+  await window.Molecule.api.films.increment(id, column, delta)       // POST /api/apps/:id/api/films/:id/increment (numeric columns only)
+
+  // For example with a table "high_score": window.Molecule.api.high_score.list()
+  // Table names are the actual names from the current schema, not placeholders.
+  // Each generated method is the request API for that route; prefer it over generic path calls.
+
+  // Original low-level SDK (still available; handlers call the same Data API):
+  await window.Molecule.db.list(table, { where?, order?, limit? })
   await window.Molecule.db.get(table, id)
   await window.Molecule.db.insert(table, row)
   await window.Molecule.db.update(table, id, patch)
   await window.Molecule.db.delete(table, id)
   await window.Molecule.db.count(table, { where? })
-  await window.Molecule.db.increment(table, id, column, delta)       // atomic increment on integer/number columns
-Rows have id and created_at automatically. Always use these exact method names.`;
+  await window.Molecule.db.increment(table, id, column, delta)
+Rows have id and created_at automatically. Use the generated window.Molecule.api.<table>.<method>() request methods for app data access.`;
 
 function platformSectionForSchema(schemaJson: string, schemaRevision: number): string {
   return `Current persisted schema (revision ${schemaRevision}):
@@ -358,6 +374,7 @@ Working rules:
 - check_app and commit_version return { ok: false, errors } on validation/build problems. Read the errors, fix them, and retry. Do not repeat the same invalid call or commit half-finished work.
 - Preserve existing functionality; do not rewrite unrelated parts. When the current project is included above, start from those files.
 - The commit_version summary must be concise and user-facing: 1–2 sentences, ideally under 180 characters, describing what changed. Do not put root-cause analysis or long bullet lists in the version summary; put detailed notes in your final reply.
+- Data access: use the generated per-API client methods on window.Molecule.api.<table>.<method>() (list/get/create/update/delete/count/increment); one request method per registered REST route. Do not call fetch for data.
 - For one-vote-per-browser or similar behavior, use window.Molecule.visitorId as voter_key; do not create a device/voter/identity table or use localStorage for identity.
 - If you save an artifact, use a short kind like requirements, architecture, data_model, design, or note; write its user-facing content in ${languageName(language)}.
 - When finished, reply with a concise summary of what you delivered. Do not include full file contents in your reply.${currentAppBlock}${artifactBlocks}`;

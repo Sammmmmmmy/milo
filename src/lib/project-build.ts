@@ -229,7 +229,7 @@ export async function validateAndBuildProject(filesInput: ProjectFiles): Promise
       continue;
     }
     if (!SOURCE_EXTENSIONS.has(extension)) continue;
-    if (/Molecule\s*\.\s*db/.test(content)) usesPersistence = true;
+    if (/Molecule\s*\.\s*(?:db|api)\b/.test(content)) usesPersistence = true;
     errors.push(...checkImports(file, content));
     const loader = extension === ".tsx" ? "tsx" : extension === ".ts" ? "ts" : extension === ".jsx" ? "jsx" : "js";
     let transformed: string;
@@ -251,7 +251,7 @@ export async function validateAndBuildProject(filesInput: ProjectFiles): Promise
   }
 
   if (!usesPersistence) {
-    errors.push("The app must persist data through window.Molecule.db; no source file references Molecule.db.");
+    errors.push("The app must persist data through the generated API client (window.Molecule.api.<table>.<method>) or window.Molecule.db; no source file references either.");
   }
 
   if (errors.length) return { ok: false, errors: Array.from(new Set(errors)) };

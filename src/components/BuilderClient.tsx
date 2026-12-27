@@ -875,6 +875,7 @@ export default function BuilderClient({
                     key={selectedVersion.id}
                     html={selectedVersion.html}
                     projectId={project.id}
+                    schema={selectedVersion.schemaSnapshot}
                     className="h-full w-full"
                   />
                 </div>

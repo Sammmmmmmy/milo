@@ -3,29 +3,37 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useLanguage } from "./LanguageProvider";
 import { buildAppDocument } from "@/lib/sdk-script";
+import type { SchemaSnapshot } from "@/lib/types";
 
-type DbBridgeMessage = {
+type BridgeMessage = {
   type?: string;
   id?: string;
   method?: string;
   table?: string;
   args?: unknown[];
+  path?: string;
+  query?: Record<string, unknown>;
+  body?: unknown;
 };
+
+const API_METHODS = new Set(["GET", "POST", "PATCH", "DELETE"]);
 
 export default function AppFrame({
   html,
   projectId,
+  schema,
   className = "",
 }: {
   html: string;
   projectId: string;
+  schema?: SchemaSnapshot | null;
   className?: string;
 }) {
   const iframeRef = useRef<HTMLIFrameElement>(null);
   const { t } = useLanguage();
   const [ready, setReady] = useState(false);
   const [visitorId, setVisitorId] = useState("");
-  const srcDoc = useMemo(() => buildAppDocument(html, visitorId), [html, visitorId]);
+  const srcDoc = useMemo(() => buildAppDocument(html, visitorId, schema), [html, visitorId, schema]);
 
   useEffect(() => {
     let id = "";
@@ -46,51 +54,82 @@ export default function AppFrame({
 
     const handler = async (event: MessageEvent) => {
       if (event.source !== iframeRef.current?.contentWindow) return;
-      const data = event.data as DbBridgeMessage | null;
-      if (
-        !data ||
-        data.type !== "molecule:db" ||
-        typeof data.id !== "string" ||
-        typeof data.method !== "string" ||
-        typeof data.table !== "string"
-      ) {
-        return;
-      }
+      const data = event.data as BridgeMessage | null;
+      if (!data || typeof data.id !== "string" || typeof data.method !== "string") return;
       const target = iframeRef.current?.contentWindow;
       if (!target) return;
 
-      try {
-        const response = await fetch(`/api/apps/${projectId}/data`, {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            method: data.method,
-            table: data.table,
-            args: Array.isArray(data.args) ? data.args : [],
-          }),
-        });
-        const payload = (await response.json()) as {
-          ok?: boolean;
-          result?: unknown;
-          error?: string;
-        };
-        if (!response.ok || !payload.ok) {
-          throw new Error(payload.error || "Data request failed");
+      if (data.type === "molecule:db" && typeof data.table === "string") {
+        try {
+          const response = await fetch(`/api/apps/${projectId}/data`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              method: data.method,
+              table: data.table,
+              args: Array.isArray(data.args) ? data.args : [],
+            }),
+          });
+          const payload = (await response.json()) as { ok?: boolean; result?: unknown; error?: string };
+          if (!response.ok || !payload.ok) throw new Error(payload.error || "Data request failed");
+          target.postMessage(
+            { type: "molecule:db:result", id: data.id, ok: true, result: payload.result },
+            "*",
+          );
+        } catch (error) {
+          target.postMessage(
+            {
+              type: "molecule:db:result",
+              id: data.id,
+              ok: false,
+              error: error instanceof Error ? error.message : "Data request failed",
+            },
+            "*",
+          );
         }
-        target.postMessage(
-          { type: "molecule:db:result", id: data.id, ok: true, result: payload.result },
-          "*",
-        );
-      } catch (error) {
-        target.postMessage(
-          {
-            type: "molecule:db:result",
-            id: data.id,
-            ok: false,
-            error: error instanceof Error ? error.message : "Data request failed",
-          },
-          "*",
-        );
+        return;
+      }
+
+      if (data.type === "molecule:api" && typeof data.path === "string") {
+        const method = data.method.toUpperCase();
+        if (!API_METHODS.has(method)) return;
+        try {
+          const apiPath = data.path.startsWith("/") ? data.path : `/${data.path}`;
+          const url = new URL(`/api/apps/${projectId}/api${apiPath}`, window.location.origin);
+          const query = data.query && typeof data.query === "object" ? data.query : {};
+          for (const [key, value] of Object.entries(query)) {
+            if (value === undefined || value === null) continue;
+            url.searchParams.set(
+              key,
+              typeof value === "object" ? JSON.stringify(value) : String(value),
+            );
+          }
+          const init: RequestInit = {
+            method,
+            headers: { "Content-Type": "application/json" },
+            cache: "no-store",
+          };
+          if (method !== "GET" && data.body !== undefined && data.body !== null) {
+            init.body = JSON.stringify(data.body);
+          }
+          const response = await fetch(url.toString(), init);
+          const payload = (await response.json()) as { ok?: boolean; result?: unknown; error?: string };
+          if (!response.ok || !payload.ok) throw new Error(payload.error || "API request failed");
+          target.postMessage(
+            { type: "molecule:api:result", id: data.id, ok: true, result: payload.result },
+            "*",
+          );
+        } catch (error) {
+          target.postMessage(
+            {
+              type: "molecule:api:result",
+              id: data.id,
+              ok: false,
+              error: error instanceof Error ? error.message : "API request failed",
+            },
+            "*",
+          );
+        }
       }
     };
 

@@ -48,7 +48,12 @@ export default async function PublicAppPage(props: PageProps<"/p/[id]">) {
   return (
     <LanguageProvider initialLanguage={initialLanguage}>
       <main className="h-dvh w-full overflow-hidden bg-white">
-        <AppFrame html={published.version.html} projectId={project.id} className="h-full w-full" />
+        <AppFrame
+          html={published.version.html}
+          projectId={project.id}
+          schema={published.version.schemaSnapshot}
+          className="h-full w-full"
+        />
       </main>
     </LanguageProvider>
   );
