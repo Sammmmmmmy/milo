@@ -24,6 +24,7 @@
 
 ## 提交文档
 
+- [要交的内容 / 提交表单（可直接复制）](docs/SUBMISSION-FORM.md)
 - [笔试简要说明文档（Markdown）](docs/SUBMISSION.md)
 - [笔试简要说明文档（DOCX）](docs/Milo-Atoms-Demo-Submission-Sam.docx)
 - [笔试简要说明文档（PDF）](docs/Milo-Atoms-Demo-Submission-Sam.pdf)
