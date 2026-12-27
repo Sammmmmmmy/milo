@@ -1,6 +1,6 @@
 # Milo — Atoms-style App Builder
 
-> 用自然语言描述一个应用，**Milo**（产品名，同时是固定的编排者；运行时内部角色 `Lead`）在运行时创建 worker，生成可交互、带真实 Postgres 数据的 **Vite + React 多文件项目**，并在前端项目内自动生成 `src/api/` 接口层（request 函数 + 契约）；提供工作区文件工具、`check_app`、`commit_version`、版本历史、回滚和公开链接。无登录、无 AI 自检。
+> 用自然语言描述一个应用，**Milo**（产品名，同时是固定的编排者；运行时内部角色 `Lead`）在运行时创建 worker，生成可交互、带真实 Postgres 数据的 **Vite + React 多文件项目**，并在前端项目内自动生成 `src/api/` 接口层（request 函数 + 契约）；提供工作区文件工具、`check_app`（校验 + 构建 + 无头运行时冒烟）、`commit_version`、版本历史、回滚和公开链接。无登录、无 AI 代码审查；内置自动运行时冒烟检验。
 
 > **品牌命名**：产品名已定为 **Milo**（曾用工作名 Molecule）；为兼容已生成应用，注入 SDK 的标识符保留 `window.Molecule.db` / `window.Molecule.visitorId`。
 
@@ -39,7 +39,7 @@
 - **主对话 + 受限专家 worker（player-coach）**：参考 Claude Code 的 main conversation + subagents，Milo 是固定主对话 Agent，拥有完整读写/提交工具；worker 是 fresh context、能力白名单专家，不能创建 worker。局部小改、简单 schema 增量由 Milo 直接完成；新应用/大改默认委派；只读 worker 可并行，写者串行单写者。
 - **真实 Vite + React 多文件项目**：`package.json`、`vite.config.js`、`index.html`、`src/main.jsx`、`src/App.jsx`、`src/components/*`、`src/styles.css` 均为真实源文件；平台用 esbuild 构建预览；代码面板展示真实文件树，不再从 HTML 拆 CSS/JS。
 - **C 工具集（15 / 14）**：Milo：`read_project_state / read_artifact / read_current_app / list_files / read_file / search_files / write_file / edit_file / delete_file / check_app / commit_version / save_artifact / commit_schema / query_app_data / spawn_worker`；worker 按 capabilities 派生（read 6 / artifact 1 / schema 1 / app 5 / data 1 = 14），永不含 `spawn_worker`。`pnpm test:allowlist` 断言 Milo 15、worker 14、read=6、read+app=11、全能力=14。
-- **工作区 + 显式版本**：运行从当前版本初始化 staging workspace；`write_file` 新建/完整重写，`edit_file` 用 SEARCH/REPLACE（`old_string` 必须唯一匹配），`delete_file` 删除；`check_app` 校验 + esbuild 试构建；`commit_version` 收尾成不可变版本；默认不公开，公开发布仍由用户在 UI 点击「发布」。运行结束未提交改动丢弃。
+- **工作区 + 显式版本**：运行从当前版本初始化 staging workspace；`write_file` 新建/完整重写，`edit_file` 用 SEARCH/REPLACE（`old_string` 必须唯一匹配），`delete_file` 删除；`check_app` 校验 + esbuild 试构建 + **无头运行时冒烟检验**；`commit_version` 收尾成不可变版本；默认不公开，公开发布仍由用户在 UI 点击「发布」。运行结束未提交改动丢弃。
 - **注册式 App API + 扁平 request 函数**：在原有 `POST /api/apps/:id/data`（Data API）之上，按 schema 注册 REST 路由（`GET/POST/PATCH/DELETE /api/apps/:id/api/<table>...`）；每个 API 对应一个生成在 `src/lib/api.js` 的 request 函数（如 `list_films(options?) → window.Molecule.api.films.list(options)`）；handler 复用 `queryAppData`；`server/api.md`、`openapi.json`、`schema.json` 与 `src/lib/api.js` 全部由同一注册表生成；`src/lib/api.js` 只读、随版本保存/回滚。
 - **项目内 `src/api/` 接口层（app 根布局）**：新项目为 `app/` 直接作为 Vite 根 + `app/src/api/`（`request.js` + `api.md` + `openapi.json` + `schema.json`），不再有 `frontend/` 或 `server/`；`commit_version` 自动生成、只读、随版本回滚；代码面板直接从 `app/` 展示、不显示项目名根节点、不加平台标签；真实后端仍由平台注册式 App API + Data API 承载。旧 `app/frontend` 与根布局项目保持兼容。
 - **真实数据持久化**：每个应用拥有独立 Postgres schema（`app_<projectId>`）；生成应用通过 `window.Molecule.db` 读写自己的数据。
@@ -48,7 +48,7 @@
 - **工具白名单单一来源**：`src/lib/agent/tool-registry.ts` 是唯一 registry；prompt 工具清单、worker `requiredTools`、UI 中文标签均由 registry 派生；`pnpm test:allowlist` 断言白名单。
 - **只读并行 + 单写者**：只读 worker 同一 step 并行；writer worker、Milo 文件写入与 `commit_version`/`commit_schema` 通过项目锁串行；`spawn_worker.reason` 显示在“委派给 X — 原因”；时间线给并发 worker 标 `并行`。
 - **运行时隔离**：生成应用运行在 `sandbox="allow-scripts allow-forms"` iframe；CSP `default-src 'none'`、`form-action 'none'`、`connect-src 'none'`；允许 JS 处理表单事件，但真实表单提交与外部网络被阻止；数据只能走注入 SDK 的 postMessage 桥。
-- **确定性校验**：项目结构/入口/package 依赖白名单/import 白名单/源码 AST 禁用 API/`window.Molecule.db` 使用/HTML/CSS 外链检查 + esbuild 构建；不包含 AI QA；无任意 shell。
+- **自动检验（确定性 + 运行时冒烟）**：项目结构/入口/package 依赖白名单/import 白名单/源码 AST 禁用 API/持久化调用/HTML/CSS 外链检查 + esbuild 构建；构建后把 HTML 挂载到 jsdom，注入 mock SDK，执行方向键与安全按钮交互并捕获运行时错误；失败则 `check_app` / `commit_version` 报错且不建版本。不包含 AI 代码审查；无任意 shell。
 - **旧单文件兼容**：历史 `files=null` 的 HTML 版本继续可查看/回滚/发布；代码面板显示旧版虚拟视图；编辑旧项目需在 workspace 重建为 React 项目文件后 `commit_version`（`read_current_app` 读取旧 HTML）。
 - **每浏览器匿名 ID**：宿主给每个浏览器一个随机 `visitorId`（存在宿主页面的 localStorage），可用于“每浏览器一票”等场景；它不是登录或鉴权。
 - **对话区（Milo）**：最新一轮对话按“用户消息 → Milo 回复”组织；顶部大号 `Milo` 名字（无圆点，最大字号）下方是可折叠的 **查看/收起执行过程**（与 Milo 名字左对齐，不缩进），右侧只显示状态点和耗时；不展示 worker 数量。默认折叠，只展示 Milo 对话框与内嵌版本卡。
@@ -121,7 +121,7 @@ Postgres
 1. `POST /api/projects/[id]/chat` 创建 user message + `agent_runs`，返回 SSE。
 2. Milo 判断：直接回答 / 自己改 / 委派。小改或简单 schema 增量：search/read → `edit_file` / `write_file` → `check_app` → `commit_version`；新应用/大改：`spawn_worker`。
 3. 运行时为本次 run 初始化 staging workspace（来自当前版本）；worker 用文件工具编辑同一工作区；事件写入 `agent_events` 并实时 SSE；Milo 与 worker 共用工作区、单写者锁、`check_app`、`commit_version`。
-4. `check_app` 校验 + esbuild 试构建；`commit_version` 生成 `src/api/` 接口层并创建 `versions` 行（`files` + `html`），`current_version_id` 指向它；worker 回传摘要/artifact。
+4. `check_app` 校验 + esbuild 试构建 + 运行时冒烟；`commit_version` 同样跑完检查后生成 `src/api/` 接口层并创建 `versions` 行（`files` + `html`），`current_version_id` 指向它；worker 回传摘要/artifact。
 5. Milo 汇总/验收，写入 assistant message；SSE 结束；UI 刷新状态、版本、代码面板与预览。
 6. 用户点击「发布」后，`published_version_id` 指向当前版本，`/p/<id>` 可公开访问；`commit_version` 本身不改变公开链接。
 7. 回滚只修改 `current_version_id`，不回滚 schema/数据；再发布才更新公开版本。
@@ -276,7 +276,7 @@ docs/                            技术方案与 Agent 架构
 - **schema 只增不改**：最多 4 张表、每表 8 列；只支持简单类型与无 FK；不能 drop/rename/改类型。
 - **回滚只回代码**：不恢复 schema 和数据；提示用户重新发布当前版本。
 - **图片仅作为对话上下文**：每消息最多 4 张，单张 data URL ≤ 2.5MB、总量 ≤ 6MB；浏览器会压缩大图；支持 PNG/JPG/WebP/GIF，不支持 SVG；图片存 Postgres `messages.images`，不会进入生成应用的 assets，也不提供 AI 生图或图片素材库。含图对话会切换视觉模型，成本和输出质量与 `deepseek-v4-pro` 不同。
-- **无 AI QA / 无 shell**：`check_app`/`commit_version` 是确定性校验 + esbuild 构建；不保证功能完全正确，也不自动修复；不开放任意 shell。
+- **检验边界 / 无 shell**：`check_app`/`commit_version` 做确定性校验 + esbuild 构建 + jsdom 冒烟（挂载、方向键、安全按钮、mock SDK、运行时错误）；不是真实浏览器 E2E，不连真实数据库、不检查视觉/所有交互，也不做 AI 审查或自动修复（模型在本次运行内根据错误修复后重试）；不开放任意 shell。
 - **单实例/串行**：每个项目用进程内锁串行化 worker；单机演示足够；多实例部署需要换成 DB advisory lock。
 - **写锁与多标签页**：同一项目同时发起多个 run 的行为未做互斥；P0 假定单用户。
 - **成本**：用量记录在 `agent_runs.usage` / `agent_tasks.usage`；未做成本上限/配额 UI；一次生成约 60k tokens，一次编辑约 30k tokens（观测值）。

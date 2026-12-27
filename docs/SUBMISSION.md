@@ -15,7 +15,7 @@ Milo 是一个用自然语言生成 Web 应用的 Multi-Agent 产品。生成物
 三个设计重点：
 
 1. **真实的 React 多文件项目**：生成、校验、构建、版本、代码面板、回滚全部围绕真实源码；代码面板展示完整的 `app/`（含 `src/` 与 `src/api/`），不再从 HTML 拆 CSS/JS。
-2. **工作区 + 文件工具 + 显式版本**：Milo / worker 用 `list_files / read_file / search_files / write_file / edit_file / delete_file` 编辑工作区；`check_app` 试构建；`commit_version` 收尾成不可变版本；`/p` 公开发布仍由用户在 UI 点击。
+2. **工作区 + 文件工具 + 显式版本 + 自动检验**：Milo / worker 用 `list_files / read_file / search_files / write_file / edit_file / delete_file` 编辑工作区；`check_app` 做校验、esbuild 构建和**无头运行时冒烟检验**（挂载、方向键、安全按钮、mock SDK，捕获运行时异常）；`commit_version` 收尾成不可变版本；`/p` 公开发布仍由用户在 UI 点击。
 3. **注册式 App API + 项目内接口层**：平台在原有 Data API 之上按 schema 注册 REST 路由（如 `GET /api/apps/<id>/api/films`），每个路由对应一个扁平 request 函数（`list_films()` → `window.Molecule.api.films.list()`），生成在 `app/src/api/request.js`；同目录的 `api.md`、`openapi.json`、`schema.json` 也由同一份注册表生成。后端由平台统一承载，不为每个应用运行独立进程，也没有独立 `server/` 或 `frontend/` 层。
 
 ---
@@ -34,8 +34,8 @@ Milo 是一个用自然语言生成 Web 应用的 Multi-Agent 产品。生成物
 描述需求
   → Milo 判断：直接执行 / 委派 worker
   → 文件工作区：list/read/search → write/edit/delete
-  → check_app（校验 + esbuild 构建）
-  → commit_version（生成 src/api/ 接口层 + request.js + 创建版本）
+  → check_app（校验 + esbuild 构建 + 无头运行时冒烟检验）
+  → commit_version（同样跑冒烟检验；通过才生成 src/api/ 接口层 + 创建版本）
   → 用户点击「发布」→ /p/<projectId> 公开访问
   → 代码面板：app/（含 src/ 与 src/api/）
 ```
@@ -118,8 +118,8 @@ Postgres（Neon）
 
 - 每次运行从当前已提交版本初始化 staging workspace；文件工具只改工作区，不产生版本；运行结束未提交的改动丢弃。
 - `write_file`：新建或完整重写；`edit_file`：SEARCH/REPLACE，`old_string` 必须逐字符唯一匹配；`delete_file`：删除；工具描述和 prompt 明确引导“局部修改用 `edit_file`，整文件写只用于新建/重写”。
-- `check_app`：结构/import/AST 校验 + esbuild 构建；不创建版本、不发布；返回文件/行级错误。
-- `commit_version`：校验 + 构建 + 生成 `src/api/` 接口层（request.js + api.md + openapi.json + schema.json）+ 创建不可变版本；**不改变公开链接**；失败不建版本。
+- `check_app`：结构/import/AST 校验 + esbuild 构建 + **无头运行时冒烟检验**（jsdom 挂载 + mock SDK + 方向键/安全按钮交互）；不创建版本、不发布；返回文件/行级与运行时错误。
+- `commit_version`：校验 + 构建 + 运行时冒烟检验 + 生成 `src/api/` 接口层（request.js + api.md + openapi.json + schema.json）+ 创建不可变版本；**不改变公开链接**；任一检查失败不建版本。
 - 公开发布仍由用户在 UI 点击「发布」；回滚、发布、版本历史继续由平台管理。
 - 没有 shell：生成应用只允许受控构建（`check_app` / `commit_version` 内部 esbuild），不开放任意命令、依赖安装或网络访问。
 - `read_current_app` 保留用于旧单文件 HTML 项目兼容与转换；React 项目优先 `list_files/read_file/search_files`。
@@ -172,6 +172,8 @@ generated-project/
 
 - 校验：必需文件与入口、`package.json` 依赖白名单、import 白名单（仅 react / react-dom / 相对模块；`vite.config` 允许 vite 插件）、源码 AST 禁用 API（fetch/localStorage/eval 等）、必须使用生成的 request 函数或注入 SDK、HTML/CSS 外链检查、文件数量/大小限制。
 - 构建：平台用 esbuild 把 `app/src/main.jsx` 打包为 IIFE JS + CSS，注入 `index.html`，产物作为 `versions.html` 供 iframe / 公开页使用；单个项目无需 `npm install`。
+- **运行时冒烟检验（自动）**：构建通过后，把产出的 HTML 挂载到 jsdom，注入内存 mock SDK（按当前 schema 生成 `window.Molecule.api` / `db`），等待首屏渲染，依次派发方向键（←↓→↑）并点击最多 8 个安全按钮（跳过删除/确认/取消/登录等）；捕获 `error`、`unhandledrejection` 和 jsdom 未捕获异常。发现错误则 `check_app` / `commit_version` 失败，返回类似 `Runtime smoke test failed during keyboard interactions: TypeError: Cannot read properties of undefined (reading '0')` 的错误，模型须在本次运行内修复后重新检查；不创建半成品版本。
+- 冒烟检验不是完整 E2E：不连真实数据库、不渲染真实浏览器布局/视觉，也不覆盖所有交互；它专门拦截“能构建但一挂载/一操作就崩”的高频问题。
 - 约束：最多 30 文件、单文件 120K 字符、总计 400K 字符；schema 只增不改、最多 4 表/8 列、无外键。
 
 **App API（注册式 REST 封装，底层原 Data API 不变）**
@@ -205,7 +207,7 @@ generated-project/
 
 ### 3.4 版本、发布与回滚
 
-- `commit_version` 创建不可变版本（真实源码 `files` + 构建产物 `html` + 自动生成的 `src/api/` 接口层；旧项目为 `server/` 契约）；`check_app` 不建版本。
+- `commit_version` 创建不可变版本（真实源码 `files` + 构建产物 `html` + 自动生成的 `src/api/` 接口层；旧项目为 `server/` 契约）；它和 `check_app` 都跑运行时冒烟检验，失败不建版本；`check_app` 本身不建版本。
 - 版本历史、恢复、发布在构建台完成；「发布」由用户显式点击，公开页展示已发布版本；`commit_version` 本身不改变公开链接。
 - 回滚只修改当前版本指针：**代码、`src/api/` 接口层随版本回退；schema 与数据不回滚**。
 - 旧版单文件 HTML 项目的 `files = null`，继续可查看、回滚、发布；代码面板显示旧版虚拟视图。
@@ -246,6 +248,7 @@ generated-project/
 
 - **真实 React/Vite 项目生成**：12–15 个真实文件（`app/` 下 package.json、vite.config、index.html、src/main、App、components、game/use、CSS + `app/src/api/` 接口层）；平台 esbuild 构建；在线 2048 与电影节均已验证。
 - **工作区 + 文件工具 + 版本**：`list_files / read_file / search_files / write_file / edit_file / delete_file / check_app / commit_version`；Milo 直接编辑与 worker 构建均走同一工作区；版本、回滚、旧版本兼容。
+- **自动检验**：`check_app` / `commit_version` 内置 jsdom 运行时冒烟检验（挂载 + mock SDK + 方向键 + 安全按钮 + 错误捕获）；能复现并拦截线上 2048 v1 的“方向键崩溃”，失败时不创建版本；模型被要求在本次运行内修复后重试。
 - **项目内 API 层（app 根布局）**：每个新项目自动带 `app/src/api/request.js`、`api.md`、`openapi.json`、`schema.json`；不再有 `frontend/`、`server/`；代码面板从 `app/` 直接开始、不显示项目名根节点、不加平台标签；旧 `app/frontend` 与根布局项目保持兼容。
 - **版本/发布分离**：`commit_version` 只保存版本；UI「发布」更新公开页；已验证新 2048 / 电影节 v1、旧项目多版本与回滚。
 - **完整闭环**：需求 → Milo 判断 → 直接编辑或委派 → 工作区 → 校验/构建 → 版本 → 回滚 → 发布 → 公开页。
@@ -257,7 +260,7 @@ generated-project/
 - **工作区在进程内存**：单实例 Railway；服务重启会丢失未提交改动；运行结束未提交改动丢弃；暂不支持跨 run 的未提交草稿。
 - **无 shell / 任意依赖**：只支持 React / react-dom 与本地模块；不支持其他 npm 包、Tailwind、外部资源、自定义 Node 后端；服务端是平台注册式 App API + Data API；项目内 `src/api/` 是接口层，不是独立服务。
 - **旧 HTML 项目**：可查看/回滚/发布；编辑需在 workspace 重建为 React 项目；不能直接改旧 HTML。
-- **无自动化 E2E/CI**：依赖 build、`tsc`、白名单测试与手动/脚本验证；`pnpm lint` 有既有错误；尚无重试/取消/流式输出。
+- **自动检验的边界**：有 jsdom 冒烟检验（挂载 + 方向键 + 安全按钮 + mock SDK + 运行时错误捕获），但没有真实浏览器 E2E/CI；不连真实数据库、不检查布局/视觉/所有交互路径，也不做 AI 代码审查或自动修复；`pnpm lint` 有既有错误；尚无重试/取消/流式输出。
 - **无多用户 / 权限 / 限流 / 成本上限**：任何获取构建台地址的用户均可触发模型调用和修改项目。
 - **Agent 路由依赖模型判断**：直接执行 vs 委派由 prompt 决策表与模型判断；worker 数量/拆分不完全确定；“意图不明确先澄清”未强制。
 - **并发与拓扑**：只读可并行；writer 串行，无并行写/乐观锁/冲突回滚；工作流是执行拓扑，非严格创建父子图；实时并行组变化时已有节点可能不重新居中。
@@ -275,6 +278,7 @@ generated-project/
 - **私人电影节 2026（最新部署后线上新写，app 根布局）**：`app/` 下 14 个真实文件（App、FilmCard、FilmForm、GenreFilter、ConfirmDialog、CSS 等 + `app/src/api/` 4 个）；无 `frontend/`/`server/`；初始《花样年华》（已看 5★）、《星际穿越》（未看）；import `list_films/create_films/update_films/delete_films`；实测 2 部、已看/均分/类型筛选、添加影片、评级、自定义删除确认弹窗与刷新保留（更早的 B 布局版本完成添加/删除流程验证）；测试数据已清理。
 - **平台问题修复**：表单在 sandbox iframe 中因缺 `allow-forms` 被拦截；已为 AppFrame 增加 `allow-forms`，CSP 仍为 `form-action 'none'`；修复后电影节表单添加正常。
 - **代码面板 / 项目内 API 层**：新 2048 文件树**顶层直接是 `app/`**（无项目名根节点），`app` → `src` → `api`（`api.md`/`openapi.json`/`request.js`/`schema.json`）、`components`、`App.jsx`、`game.js`、`styles.css`；`app` 下 `index.html`/`package.json`/`vite.config.js`；没有 `frontend/`、`server/`、没有“平台托管”标签；`request.js` 显示 `list_best_score()` 等函数；`api.md` 按 `Method / Path / Request function / Underlying SDK` 列出注册路由；「导出项目」生成完整项目 zip（如 `2048-线上验收-v2.zip`）。旧根布局项目仍显示 `src/` + `server/`。
+- **自动运行时冒烟检验**：对线上 2048 v1 的构建产物运行 smoke，稳定复现 `Runtime smoke test failed during keyboard interactions: TypeError: Cannot read properties of undefined (reading '0')`（与真实崩溃一致）；修复后的 v2 通过（1 个安全按钮）；电影节 v1 通过（8 个安全按钮）；`validateAndBuildProject` 集成验证 v1 失败、v2 通过；本地 `check_app → commit_version` 实际执行并通过（版本 v2）；线上部署后 `check_app → commit_version` 实际执行并通过（2048 v3，14 文件；v3 已发布）。冒烟错误会阻止提交，需在本次运行内修复后重试。
 - **App API 实测**：本地/线上 `GET /api/apps/:id/api/<table>`、`/count`、`/:id`，`POST`、`PATCH`、`DELETE`、`POST /:id/increment` 全部通过；404/未知端点返回结构化错误；新 2048 最高分经 `list_best_score/create_best_score/update_best_score` 持久化（线上 64 刷新保留）；电影节通过 `list_films/create_films/update_films/delete_films` 读写；`src/api/request.js` 每个 API 一个扁平函数。
 - **版本/回滚**：旧项目 v1 ↔ v2 回滚正常；新项目版本、代码/接口层与 schema 随版本回退、数据不回滚；公开版本保持不变直到手动发布。
 - **兼容性**：旧根布局 React 项目（`src/` + `server/`）与 `app/frontend` 项目保持可构建、可提交；旧单文件项目仍可预览；旧版本 `files = null` 走虚拟视图；新项目走 `app/` + `app/src/api/`。
@@ -288,7 +292,7 @@ generated-project/
 
 1. **工作区持久化 + 草稿**：Redis/DB 存 staging workspace，支持跨 run 未提交改动、冲突提示与恢复；运行级隔离更稳。
 2. **重试、取消与流式输出**：失败可重试、长任务可停止、最终回复流式输出；工具级错误分类与耗时/token 展示。
-3. **自动化 E2E 与 CI**：覆盖 2048/电影节、文件工具、check/commit、版本、回滚、发布、公开页、错误态与旧项目兼容。
+3. **真实浏览器 E2E 与 CI**：在 jsdom 冒烟之上增加 Playwright + 真实浏览器（布局/视觉/表单/存储/公开页）与 CI；覆盖文件工具、check/commit、版本、回滚、发布与旧项目兼容。
 4. **访问与成本控制**：构建台口令或限流、模型调用配额与成本展示；移动端专项适配。
 5. **工作流细节**：并行组实时重新居中；并行写与冲突处理。
 
