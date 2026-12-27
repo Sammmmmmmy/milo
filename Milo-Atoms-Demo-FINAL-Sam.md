@@ -250,7 +250,7 @@ generated-project/
 - **工作区 + 文件工具 + 版本**：`list_files / read_file / search_files / write_file / edit_file / delete_file / check_app / commit_version`；Milo 直接编辑与 worker 构建均走同一工作区；版本、回滚、旧版本兼容。
 - **自动检验**：`check_app` / `commit_version` 内置 jsdom 运行时冒烟检验（挂载 + mock SDK + 方向键 + 安全按钮 + 错误捕获）；能复现并拦截线上 2048 v1 的“方向键崩溃”，失败时不创建版本；模型被要求在本次运行内修复后重试。
 - **项目内 API 层（app 根布局）**：每个新项目自动带 `app/src/api/request.js`、`api.md`、`openapi.json`、`schema.json`；不再有 `frontend/`、`server/`；代码面板从 `app/` 直接开始、不显示项目名根节点、不加平台标签；旧 `app/frontend` 与根布局项目保持兼容。
-- **版本/发布分离**：`commit_version` 只保存版本；UI「发布」更新公开页；已验证新 2048 / 电影节 v1、旧项目多版本与回滚。
+- **版本/发布分离**：`commit_version` 只保存版本；UI「发布」更新公开页；已验证新 2048 / 电影节 v1、旧项目多版本与回滚。发布与状态刷新带自动重试（网络错误/502–504，最多 4 次退避）和明确提示，避免 Railway 重启/短时断连时只显示裸 “Failed to fetch”。
 - **完整闭环**：需求 → Milo 判断 → 直接编辑或委派 → 工作区 → 校验/构建 → 版本 → 回滚 → 发布 → 公开页。
 - **Agent 协作**：Milo 15 工具、worker 14 工具、白名单单一来源并有测试；只读并行、写者串行；过程旁白、真实时间线、工作流结束节点、自动跟随。
 - **其他能力**：图片对话、中英文界面、虚拟 Code 视图、Data 面板、Markdown 表格、响应式小屏适配、sandbox 表单事件修复。
@@ -287,6 +287,7 @@ generated-project/
 - **App API 实测**：本地/线上 `GET /api/apps/:id/api/<table>`、`/count`、`/:id`，`POST`、`PATCH`、`DELETE`、`POST /:id/increment` 全部通过；404/未知端点返回结构化错误；新 2048 最高分经 `list_best_score/create_best_score/update_best_score` 持久化（线上 64 刷新保留）；电影节通过 `list_films/create_films/update_films/delete_films` 读写；`src/api/request.js` 每个 API 一个扁平函数。
 - **版本/回滚**：旧项目 v1 ↔ v2 回滚正常；新项目版本、代码/接口层与 schema 随版本回退、数据不回滚；公开版本保持不变直到手动发布。
 - **兼容性**：旧根布局 React 项目（`src/` + `server/`）与 `app/frontend` 项目保持可构建、可提交；旧单文件项目仍可预览；旧版本 `files = null` 走虚拟视图；新项目走 `app/` + `app/src/api/`。
+- **发布网络抖动**：排查“人工发布 Failed to fetch”时复现到 Railway 短时连接重置（SSL EOF），publish 接口重试/curl 返回 200；已加客户端重试（4 次退避、20s/次超时、502–504 重试）、refreshState 重试与“网络连接中断/已发布但刷新失败”的明确提示；用请求拦截模拟连续 4 次失败验证：出现中文提示，解除后重试发布成功；用户新建的两个 2048 项目已发布并可访问。
 - **线上状态**：首页、电影节公开页、2048 公开页、`/api/health`、`/api/projects`、`/api/apps/:id/api/...` 均正常；GitHub public。
 
 ---

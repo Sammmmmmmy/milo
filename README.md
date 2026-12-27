@@ -43,7 +43,7 @@
 - **注册式 App API + 扁平 request 函数**：在原有 `POST /api/apps/:id/data`（Data API）之上，按 schema 注册 REST 路由（`GET/POST/PATCH/DELETE /api/apps/:id/api/<table>...`）；每个 API 对应一个生成在 `src/lib/api.js` 的 request 函数（如 `list_films(options?) → window.Molecule.api.films.list(options)`）；handler 复用 `queryAppData`；`server/api.md`、`openapi.json`、`schema.json` 与 `src/lib/api.js` 全部由同一注册表生成；`src/lib/api.js` 只读、随版本保存/回滚。
 - **项目内 `src/api/` 接口层（app 根布局）**：新项目为 `app/` 直接作为 Vite 根 + `app/src/api/`（`request.js` + `api.md` + `openapi.json` + `schema.json`），不再有 `frontend/` 或 `server/`；`commit_version` 自动生成、只读、随版本回滚；代码面板直接从 `app/` 展示、不显示项目名根节点、不加平台标签；真实后端仍由平台注册式 App API + Data API 承载。旧 `app/frontend` 与根布局项目保持兼容。
 - **真实数据持久化**：每个应用拥有独立 Postgres schema（`app_<projectId>`）；生成应用通过 `window.Molecule.db` 读写自己的数据。
-- **版本历史 / 回滚 / 公开链接**：`commit_version` 创建版本（files + html + `src/api/` 接口层）；回滚只回代码与接口层；`/p/<projectId>` 匿名访问，与构建台共享数据；发布在 UI 手动操作。
+- **版本历史 / 回滚 / 公开链接**：`commit_version` 创建版本（files + html + `src/api/` 接口层）；回滚只回代码与接口层；`/p/<projectId>` 匿名访问，与构建台共享数据；发布在 UI 手动操作。发布/状态刷新对网络抖动自动重试（最多 4 次退避，20s 超时），失败给出明确网络提示，避免裸 `Failed to fetch`。
 - **无登录**：没有账号系统；右上角/首页没有登录入口。
 - **工具白名单单一来源**：`src/lib/agent/tool-registry.ts` 是唯一 registry；prompt 工具清单、worker `requiredTools`、UI 中文标签均由 registry 派生；`pnpm test:allowlist` 断言白名单。
 - **只读并行 + 单写者**：只读 worker 同一 step 并行；writer worker、Milo 文件写入与 `commit_version`/`commit_schema` 通过项目锁串行；`spawn_worker.reason` 显示在“委派给 X — 原因”；时间线给并发 worker 标 `并行`。
