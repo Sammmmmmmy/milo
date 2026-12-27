@@ -1,6 +1,7 @@
 # Milo — Atoms Demo 笔试提交文档 — Sam
 
 > **在线 Demo**：https://milo-production-953e7645.up.railway.app/  
+> **验收示例（已发布）**：https://milo-production-953e7645.up.railway.app/p/prj_25b42e43-2417-4c8d-8d3a-c14f1a70f318  
 > **GitHub（public）**：https://github.com/Sammmmmmmy/milo  
 > 日期：2026-12-27
 
@@ -44,7 +45,8 @@ Milo 将“描述需求 → 生成可运行应用 → 持续迭代 → 发布上
 2. 展开“执行过程”，查看 Milo 的过程旁白、工具动作、直接修改或委派 worker；在“工作流”查看拓扑（并行同层、串行链、结束节点）。
 3. 发起一条局部修改（例如：“把标题改为……并将按钮文案改为……”），观察 Milo 直接修改；再发起一条涉及新表或较大构建的需求，观察委派 worker。
 4. 在构建台发布当前版本，打开 `/p/<projectId>` 公开链接，验证匿名访问、数据持久化与刷新后保留。
-5. 线上已有历史测试项目；建议评审时新建项目，以完整观察最新能力（过程旁白、直接编辑、并行只读 worker、工作流结束节点等）。
+5. 可直接查看线上验收示例：**[阅读清单 · 已发布公开页](https://milo-production-953e7645.up.railway.app/p/prj_25b42e43-2417-4c8d-8d3a-c14f1a70f318)**。该应用由线上新建项目经“委派阅读清单应用构建者 → 建表 → 写入 v1 → 发布”生成；公开页已验证添加书籍与刷新后数据保留。
+6. 线上已有历史测试项目；建议评审时新建项目，以完整观察最新能力（过程旁白、直接编辑、并行只读 worker、工作流结束节点等）。
 
 ---
 
@@ -222,7 +224,8 @@ Postgres
 | 工作流拓扑 | 并行运行：4 节点 4 边（创建×2、完成×2），结束卡“结束 · 成功 · 45.5s · 最终回复”；Team Polls v8 串行：4 节点 3 边（创建/串行/完成），结束卡“最终版本 v8”；直接运行自动跟随显示 Milo → 结束（3.7s） |
 | Markdown 渲染 | 并行审查运行中执行过程 2 个表格 + 1 条分隔线、最终回复 2 个表格；无原始 `| --- |`；宽表外层 `overflow-x: auto` 可横向滚动 |
 | 语言一致性 | Milo 旁白、worker 角色/目标/指令/总结、版本摘要均为中文；技术标识符保留英文 |
-| 线上状态 | 首页 200、`/api/health` 返回 `{"ok":true,...}`、`/api/projects` 200；Railway Node 22.24.0；GitHub public |
+| 线上端到端验收 | 新建“阅读清单”：Milo `read_project_state` → 委派“阅读清单应用构建者”（含 reason）→ worker 建表并写入 v1 → 发布；公开页可访问；添加《三体》后刷新数据保留；无页面错误 |
+| 线上状态 | 首页 200、`/api/health` 返回 `{"ok":true,...}`、`/api/projects` 200；验收示例公开页 200；Railway Node 22.24.0；GitHub public |
 
 ---
 
@@ -260,6 +263,7 @@ Postgres
 - [工作流拓扑（并行 + 结束节点）](https://github.com/Sammmmmmmy/milo/blob/main/spikes/screenshots/final-workflow-end-parallel.png)
 - [Markdown 表格渲染](https://github.com/Sammmmmmmy/milo/blob/main/spikes/screenshots/final-markdown-table.png)
 - [已发布公开页（Team Polls v6）](https://github.com/Sammmmmmmy/milo/blob/main/spikes/screenshots/final-public-v6-zh.png)
+- [线上验收示例：阅读清单已发布页](https://github.com/Sammmmmmmy/milo/blob/main/spikes/screenshots/final-live-demo-public-zh.png)
 
 相关文档：
 
@@ -280,6 +284,7 @@ Postgres
 ## 9. 交付链接
 
 - **在线 Demo**：https://milo-production-953e7645.up.railway.app/
+- **验收示例（已发布）**：https://milo-production-953e7645.up.railway.app/p/prj_25b42e43-2417-4c8d-8d3a-c14f1a70f318
 - **GitHub 源码（public）**：https://github.com/Sammmmmmmy/milo
 - **简要说明文档（附件）**：`Milo-Atoms-Demo-Submission-Sam.pdf` / `.docx`
 - **健康检查**：https://milo-production-953e7645.up.railway.app/api/health

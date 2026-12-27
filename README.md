@@ -25,7 +25,6 @@
 ## 提交文档
 
 - [最终提交文档（Markdown，可直接导入飞书）](Milo-Atoms-Demo-FINAL-Sam.md)
-- [精简版提交表单（Markdown）](docs/SUBMISSION-FORM.md)
 - [笔试简要说明文档（Markdown，与最终提交文档同步）](docs/SUBMISSION.md)
 - [笔试简要说明文档（DOCX）](docs/Milo-Atoms-Demo-Submission-Sam.docx)
 - [笔试简要说明文档（PDF）](docs/Milo-Atoms-Demo-Submission-Sam.pdf)
