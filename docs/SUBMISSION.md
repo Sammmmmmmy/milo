@@ -249,7 +249,7 @@ generated-project/
 
 - **真实 React/Vite 项目生成**：17–24 个真实文件（package.json、vite.config、index.html、src/main、App、components、hooks/gameLogic、CSS）；平台 esbuild 构建；在线 2048 与电影节均已验证。
 - **工作区 + 文件工具 + 版本**：`list_files / read_file / search_files / write_file / edit_file / delete_file / check_app / commit_version`；Milo 直接编辑与 worker 构建均走同一工作区；版本、回滚、旧版本兼容。
-- **项目内服务端契约**：每个项目自动带 `server/README.md`、`api.md`、`openapi.json`、`schema.json`；代码面板展示真实 `src/` + `server/`，并标注“平台托管”。
+- **项目内服务端契约**：每个项目自动带 `server/README.md`、`api.md`、`openapi.json`、`schema.json`；代码面板按实际文件展示真实 `src/` + `server/`，不加平台标签。
 - **版本/发布分离**：`commit_version` 只保存版本；UI「发布」更新公开页；已验证线上 2048 v2 与电影节 v1。
 - **完整闭环**：需求 → Milo 判断 → 直接编辑或委派 → 工作区 → 校验/构建 → 版本 → 回滚 → 发布 → 公开页。
 - **Agent 协作**：Milo 15 工具、worker 14 工具、白名单单一来源并有测试；只读并行、写者串行；过程旁白、真实时间线、工作流结束节点、自动跟随。
