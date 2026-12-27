@@ -178,6 +178,13 @@ Next.js
 - **并发与可视化**：只读 worker 可并行、writer 串行；过程旁白、真实时间线、工作流并行/串行/结束节点、自动跟随最新运行。
 - **其他能力**：图片对话与多模态、中英文界面、虚拟 Code 视图、Data 面板、Markdown 表格、响应式小屏适配。
 
+**关键验证**
+
+- **工程**：`pnpm build`、`tsc --noEmit`、`pnpm test:allowlist` 通过（Milo 8 个工具 / worker 7 个，worker 无 `spawn_worker`）。
+- **直接执行**：改标题（v3）、新增 `rating` schema（v4）均为无 worker；数据问答由 Milo `query_app_data` 直接回答。
+- **委派与并行**：新应用由 worker 建表并生成 v1；两个只读审查 worker 同时启动（11.12s），33.48s / 39.23s 分别结束，时间线标“并行”。
+- **线上端到端**：新建“阅读清单”→ 委派 worker → 发布 → 公开页添加《三体》，刷新后保留；首页、公开页与 `/api/health` 均 200。
+
 ### 4.2 未实现项与已知限制
 
 - **自动化测试不足**：依赖 build、`tsc`、白名单测试和手动/脚本验证；`pnpm lint` 有既有错误；尚无 E2E 与 CI。
@@ -190,24 +197,7 @@ Next.js
 
 ---
 
-## 5. 验证记录
-
-| 验证项 | 结果 |
-|---|---|
-| 构建与白名单 | `pnpm build`、`tsc --noEmit` 通过；`pnpm test:allowlist` 通过（Milo 8、worker 7，worker 无 `spawn_worker`） |
-| Milo 直接修改 | 改标题/副标题：`read_current_app → write_app`，无 worker，生成 v3 |
-| Milo 直接改 schema | 阅读清单新增 `rating` 字段：`commit_schema → write_app`，无 worker，生成 v4 |
-| 委派 worker | 新应用由 worker `commit_schema → write_app` 生成 v1；Milo 输出旁白与委派理由 |
-| 数据问答 | 询问书目/已读数量：Milo `query_app_data` 直接回答，无 worker |
-| 只读并行 | 两个只读审查 worker 同时启动（11.12s），33.48s / 39.23s 分别结束；时间线标“并行”，委派理由对应正确 |
-| 工作流拓扑 | 并行 run：4 节点 4 边（创建×2、完成×2）+ 结束卡；串行 run：4 节点 3 边（创建/串行/完成）+ 结束卡；直接 run：Milo → 结束；自动跟随最新 run |
-| Markdown | 并行审查 run：执行过程 2 个表格 + 分隔线，最终回复 2 个表格；宽表可横向滚动，无原始表格文本 |
-| 线上端到端 | 新建“阅读清单” → 委派“阅读清单应用构建者”（含理由）→ 建表并写入 v1 → 发布；公开页添加《三体》后刷新保留；无页面错误 |
-| 线上状态 | 首页、公开页、`/api/health`、`/api/projects` 均 200；GitHub public；验收示例公开页 200 |
-
----
-
-## 6. 未来优化和优先级
+## 5. 未来优化和优先级
 
 ### P1：可靠性与体验
 
@@ -228,7 +218,7 @@ Next.js
 
 ---
 
-## 7. 界面截图与相关文档
+## 6. 界面截图与相关文档
 
 截图（GitHub）：
 
@@ -247,7 +237,7 @@ Next.js
 
 ---
 
-## 8. AI 工具使用说明（可选）
+## 7. AI 工具使用说明（可选）
 
 - 使用模型：`deepseek-v4-pro`（Milo / 代码与审查 worker）、`deepseek-v4-flash`（fast worker，可选）、`deepseek-v4-flash-vision-exp`（含图片对话）。
 - 调用方式：Vercel AI SDK 7 `ToolLoopAgent` 工具循环；用量记录于 `agent_runs.usage` / `agent_tasks.usage`。
@@ -255,7 +245,7 @@ Next.js
 
 ---
 
-## 9. 交付链接
+## 8. 交付链接
 
 - **在线 Demo**：https://milo-production-953e7645.up.railway.app/
 - **验收示例（已发布）**：https://milo-production-953e7645.up.railway.app/p/prj_25b42e43-2417-4c8d-8d3a-c14f1a70f318
