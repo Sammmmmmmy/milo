@@ -227,7 +227,8 @@ DeepSeek API（deepseek-v4-pro / deepseek-flash）
 ## 11. UI/UX
 
 - 构建台：左侧 chat；右侧 Preview / Code / Data / Versions / Workflow 面板。
-- **对话区（2026-12-27 重做）**：最新一轮对话按“用户消息 → Milo 回复”组织；Milo 名字下方是可折叠的「查看/收起执行过程」（裸箭头 icon + 状态点 + 耗时；无 worker 数量、无工作流入口）；默认折叠，只展示 Milo 对话框 + 内嵌版本卡。展开后左侧一根竖线（对齐最外层执行过程），Milo 的实际工具动作是普通文本行（扳手 icon，无边框/背景）；每个 worker 是缩进分支，一根横线与名字后的状态点对齐；worker 用文字展示目标 → 执行过程（实际工具调用）→ 总结；状态点为绿/橙/红；不使用 worker 卡片、tabs、capability 列表或「串行」文字。
+- **对话区（2026-12-27 时间线版，当前）**：最新一轮按“用户消息 → Milo 回复”组织；顶部大号 `Milo`（无圆点，字号最大）下方是可折叠的「查看/收起执行过程」（裸箭头 icon + 状态点 + 耗时；与 Milo 左对齐、不缩进；无 worker 数量、无工作流入口）；默认折叠，只展示 Milo 对话框 + 内嵌版本卡。展开后只有内容区缩进，按真实事件顺序渲染：`Milo`（旁白 + 工具动作）→ `worker`（名字与正文左对齐、状态点 + `WORKER` 小标识；目标/执行/总结；`完成 · 回到 Milo` / `失败 · 回到 Milo`）→ `Milo` 回来 → 下一个 worker → `Milo 汇总并回复`；0 worker 的 run 显示 `Milo 直接回答`。旧 run 按事件顺序回放但没有旁白；不使用 worker 卡片、tabs、capability 列表或「串行」文字。
+- **Milo 过程旁白（2026-12-27，当前）**：Lead 的 `onLanguageModelCallEnd` 在模型响应返回后、工具执行前读取 `content` 里的 text 与 tool-call part，把含工具调用的中间文本以 `lead_note` 事件持久化（不包含最终回复）；`RunExecution` 将 `lead_note` 与 `lead_tool` 按事件顺序合并在同一个 Milo 时间线 item 中，因此读取后、委派前的话会出现在正确位置。Prompt 要求每次工具调用前用一句自然语言说明在做什么/为什么；读状态或 artifact 时先单独读，再说一句再委派。不是工具、不改工具集、不展示隐藏 CoT；旧 run 不会补；直接回答且无工具调用时没有旁白。
 - 结果预览：该 run 创建的最高版本以现有版本卡展示在 Milo 对话框内（版本号、真实版本摘要、字节数、预览）；不展示 v7 → v8 链；点击预览切到右侧预览面板。
 - 旧版 Working Process（Lead 编排 + worker lane/卡片）已移除；旧版全屏工作流页与聊天区工作流入口已移除。工作流画布仍按 Milo → worker 1 → worker 2 串行链展示（边标「创建」/「串行」）；当前单写者仍顺序执行（最多 3 worker），不做并行调度。
 - `commit_schema` → Data 面板展示表结构；`write_app` 成功 → version card / 版本历史 / 回滚 / 发布。
@@ -317,7 +318,8 @@ DeepSeek API（deepseek-v4-pro / deepseek-flash）
 - UI 细节（2026-12-27）：roster 去标签、单行平铺/横向滑动；自定义 run 菜单替代原生 select；按钮统一图标样式（公开链接/发布/刷新）；移除冗余说明文案；Worker 总结改自定义折叠箭头；画布/聊天区同步。
 - 后续增强（2026-12-27）：配色统一——Worker 完成卡改白卡 + 绿色状态点、worker roster 标签白底 + 状态点、版本卡/用户气泡/Lead/选中态统一 indigo；Team Polls v5 主按钮改 indigo；公开页与一票逻辑回归通过。
 - 后续增强（2026-12-27）：构建台「工作流」Tab + React Flow 无限画布（`WorkflowCanvas`）：Lead / worker 任务节点、自动布局、边标记、拖拽/缩放/平移/小地图、节点详情抽屉、run 下拉、自动跟随最新、2s 轮询；已验证节点渲染、缩放、节点详情、run 切换与自动跟随、中英文。
-- 对话区重做（2026-12-27，当前）：`RunExecution` 组件 + `latestRun` 状态字段；Milo 命名；默认折叠、展开为单竖线 + worker 横线分支；状态点；目标/执行过程/总结；版本卡内嵌对话框；移除旧 Working Process/worker lane/串行标签/全屏页/聊天区工作流入口；`worker_tool` 展示实际工具调用；中英文工具标签。真实 v8 run 与临时新应用 live run 验证通过（运行中橙色点、成功后折叠、版本卡、预览、工作流 Milo 节点）；临时项目已清理。
+- 对话区重做（2026-12-27，已被时序时间线取代）：`RunExecution` 组件 + `latestRun` 状态字段；Milo 命名；默认折叠；版本卡内嵌对话框；移除旧 Working Process/worker lane/串行标签/全屏页/聊天区工作流入口；`worker_tool` 展示实际工具调用；中英文工具标签。
+- 时序时间线 + 过程旁白（2026-12-27，当前）：执行区按真实事件顺序交替渲染 Milo / worker；顶部 Milo 无圆点且字号最大，执行过程标题左对齐、仅内容缩进；worker 名字与正文对齐；去掉 worker 数量标签；0 worker run 显示执行过程；`onLanguageModelCallEnd` 捕获 `lead_note` 并在工具前展示。真实书签编辑 run（95s，2 worker）验证 4 条旁白（读取状态前、读产物前、委派前、worker 回传后）与 2 次委派交错；mock 播放与真实 run 均验证；旧 run 可回放时间线但没有旁白；临时项目已清理。
 - 后续增强（2026-12-27）：对话图片上传。`messages.images` JSONB 保存压缩后的 data URL；构建台支持选择/粘贴/拖拽，最多 4 张；Lead 以真实多模态 messages 读取对话（最近 8 条），worker 接收最近用户消息里的图片；含图时自动切到 `deepseek-v4-flash-vision-exp`（`VISION_MODEL` 可覆盖）。已验证：图片问答、跨轮图片追问、vision worker 参考截图生成 v4；图片仅作为对话上下文，不进入生成应用源码。
 
 ## 17. 参考

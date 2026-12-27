@@ -181,7 +181,8 @@ Lead 的任务复杂度判断、worker 数量和角色命名都是模型决策�
 
 ### 4.8 UI 对齐 Atoms（但 roster 是动态的）
 
-- 当前 UI（2026-12-27 重做）：对话区显示 **Milo** 和每个被创建的 worker；最新一轮由用户消息、可折叠的「查看/收起执行过程」、Milo 白底对话框（内嵌版本卡）组成。默认折叠；展开后左侧一根竖线，Milo 的实际工具动作 + 每个 worker 一根横线（对齐状态点）与缩进分支。worker 只用文字展示目标、执行过程（实际工具调用）、总结；状态为名字后的红/橙/绿点；不使用 worker 卡片、tabs、capability 列表或「串行」文字。
+- 当前 UI（2026-12-27 时间线版）：对话区显示 **Milo** 和每个被创建的 worker；最新一轮由用户消息、可折叠的「查看/收起执行过程」、Milo 白底对话框（内嵌版本卡）组成。默认折叠；展开后只有内容区缩进，按真实事件顺序交替展示 Milo（自然语言旁白 + 工具动作）与 worker（名字与正文对齐；目标、执行过程、总结；完成后回到 Milo）；0 worker run 显示 Milo 直接回答。状态为名字后的红/橙/绿点；不使用 worker 卡片、tabs、capability 列表或「串行」文字。
+- 过程旁白（2026-12-27）：Lead 的 `onLanguageModelCallEnd` 在工具执行前捕获含工具调用的中间文本为 `lead_note`；prompt 要求每次工具调用前用一句自然语言说明在做什么/为什么，读取状态后先说一句再委派；不新增工具、不展示隐藏 CoT；旧 run 不会补旁白。真实编辑 run 验证 4 条旁白与 2 次委派按顺序显示。
 - 结果以现有版本卡内嵌在 Milo 对话框内；只显示该 run 的最高版本；支持 Preview、版本历史、回滚、发布。
 - 右侧仍是 Preview / Code / Data / Versions / Workflow；工作流画布仍按 Milo → worker 1 → worker 2 串行链展示。
 - 历史设计（已被当前 UI 取代）：早期 Chat 中显示 Lead 和每个 worker 的身份标签，worker 发言带 Working Process/活动卡片（步骤、工具调用），聊天区拆分 Lead 编排 + worker lane。

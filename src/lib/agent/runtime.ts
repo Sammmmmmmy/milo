@@ -206,6 +206,9 @@ You have only three tools:
 - read_artifact: read an artifact produced by a worker
 - spawn_worker: create a fresh worker agent with a generated role, objective, instructions and capabilities
 
+Before each batch of tool calls, say one short, natural sentence to the user in their language about what you are doing and why (for example, what you are checking, or why you are delegating and to whom). Write it in a conversational voice — no heading, no numbered steps, no hidden chain-of-thought. These lines appear between your steps in the execution timeline.
+When you need to read project state or an artifact before delegating, do the read as its own step first; then, before calling spawn_worker, say one brief sentence about what you learned or decided and what you are about to delegate.
+
 Platform constraints:
 - Generated apps are single-file HTML/CSS/JS, self-contained, no external assets, no login, no users/teams, shared data, persistence via window.Molecule.db.
 - ${
@@ -703,6 +706,20 @@ export async function executeAgentRun(
           type: "lead_tool",
           toolName: event?.toolCall?.toolName ?? "unknown",
         });
+      },
+      onLanguageModelCallEnd: (event: {
+        content?: readonly { type?: string; text?: string }[];
+      }) => {
+        const parts = Array.isArray(event?.content) ? event.content : [];
+        const text = parts
+          .filter((part) => part?.type === "text")
+          .map((part) => part.text ?? "")
+          .join("")
+          .trim();
+        const hasToolCall = parts.some((part) => part?.type === "tool-call");
+        if (text && hasToolCall) {
+          void emit({ type: "lead_note", text });
+        }
       },
     });
 

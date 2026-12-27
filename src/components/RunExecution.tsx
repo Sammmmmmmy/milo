@@ -105,11 +105,15 @@ function ToolLine({ label }: { label: string }) {
   );
 }
 
+type MiloEntry =
+  | { kind: "note"; key: string; text: string }
+  | { kind: "tool"; key: string; tool: string; roleTitle: string };
+
 type TimelineItem =
   | {
       kind: "milo";
       key: string;
-      actions: { key: string; tool: string; roleTitle: string }[];
+      entries: MiloEntry[];
     }
   | {
       kind: "worker";
@@ -128,7 +132,16 @@ function buildTimeline(events: UiEvent[], tasks: UiTask[], showFinal: boolean): 
 
   for (let index = 0; index < events.length; index += 1) {
     const event = events[index];
-    if (event.type === "lead_tool") {
+    if (event.type === "lead_note") {
+      const text = asString(event.text);
+      if (text) {
+        if (!currentMilo) {
+          currentMilo = { kind: "milo", key: `milo-${event.key}`, entries: [] };
+          items.push(currentMilo);
+        }
+        currentMilo.entries.push({ kind: "note", key: `note-${event.key}`, text });
+      }
+    } else if (event.type === "lead_tool") {
       const tool = asString(event.toolName) || "a tool";
       let roleTitle = "";
       if (tool === "spawn_worker") {
@@ -142,10 +155,10 @@ function buildTimeline(events: UiEvent[], tasks: UiTask[], showFinal: boolean): 
         }
       }
       if (!currentMilo) {
-        currentMilo = { kind: "milo", key: `milo-${event.key}`, actions: [] };
+        currentMilo = { kind: "milo", key: `milo-${event.key}`, entries: [] };
         items.push(currentMilo);
       }
-      currentMilo.actions.push({ key: event.key, tool, roleTitle });
+      currentMilo.entries.push({ kind: "tool", key: event.key, tool, roleTitle });
     } else if (event.type === "worker_started") {
       const taskId = asString(event.taskId);
       const task = taskById.get(taskId);
@@ -221,7 +234,6 @@ export default function RunExecution({
   const orderedTasks = [...tasks].sort((a, b) => a.taskIndex - b.taskIndex);
   const taskById = new Map(orderedTasks.map((task) => [task.id, task]));
   const timeline = buildTimeline(events, orderedTasks, Boolean(leadContent));
-  const hasWorkers = orderedTasks.length > 0;
   const showExecution =
     Boolean(run) ||
     runIsRunning ||
@@ -229,17 +241,6 @@ export default function RunExecution({
     leadTools.length > 0 ||
     status === "failed";
   const runError = status === "failed" ? error || run?.error || t("Run failed") : null;
-
-  const modeLabel = hasWorkers
-    ? t(
-        orderedTasks.length === 1
-          ? "Milo delegated {count} worker"
-          : "Milo delegated {count} workers",
-        { count: orderedTasks.length },
-      )
-    : runIsRunning
-      ? t("Milo is handling this")
-      : t("Milo handled this directly");
 
   function statusLabel(value: "succeeded" | "failed" | "running" | "idle"): string {
     return t(
@@ -317,8 +318,7 @@ export default function RunExecution({
   return (
     <div className="flex justify-start">
       <div className="w-full max-w-[96%]">
-        <div className="mb-1 flex items-center gap-1.5 px-1 text-[11px] font-semibold text-slate-500">
-          <span className="h-1.5 w-1.5 rounded-full bg-indigo-500" />
+        <div className="mb-1.5 flex items-center px-1 text-[12.5px] font-bold text-slate-700">
           {t("Milo")}
         </div>
 
@@ -335,7 +335,6 @@ export default function RunExecution({
                 {open ? t("Hide execution") : t("View execution")}
               </span>
               <StatusDot status={status} label={statusLabel(status)} />
-              <span className="truncate text-[10px] font-medium text-slate-400">{modeLabel}</span>
               {durationSeconds !== null ? (
                 <span className="ml-auto shrink-0 text-[10px] font-medium text-slate-400">
                   {t("{seconds}s", { seconds: durationSeconds })}
@@ -344,13 +343,19 @@ export default function RunExecution({
             </button>
 
             {open ? (
-              <div className="relative mb-3 mt-0.5">
+              <div className="relative mb-3 mt-0.5 pl-3">
                 <div
                   ref={executionScrollRef}
                   onScroll={measureExecutionScroll}
                   className="execution-scroll scrollbar-thin"
                 >
                   <div className="run-timeline">
+                    {timeline.length === 0 && runIsRunning ? (
+                      <div className="flex items-center gap-2 py-1 text-[10px] text-slate-400">
+                        <span className="h-3 w-3 animate-spin rounded-full border-2 border-indigo-200 border-t-indigo-600" />
+                        {t("Milo is starting…")}
+                      </div>
+                    ) : null}
                     {timeline.map((item) => {
                       if (item.kind === "milo") {
                         return (
@@ -359,17 +364,23 @@ export default function RunExecution({
                               <span className="run-tl-actor">{t("Milo")}</span>
                             </div>
                             <div className="run-tl-actions">
-                              {item.actions.map((action) => (
-                                <div key={action.key} className="run-tl-action">
-                                  <ToolLine
-                                    label={
-                                      action.tool === "spawn_worker" && action.roleTitle
-                                        ? t("Delegate to {role}", { role: action.roleTitle })
-                                        : t(toolLabelKey(action.tool))
-                                    }
-                                  />
-                                </div>
-                              ))}
+                              {item.entries.map((entry) =>
+                                entry.kind === "note" ? (
+                                  <p key={entry.key} className="run-tl-note-text">
+                                    {entry.text}
+                                  </p>
+                                ) : (
+                                  <div key={entry.key} className="run-tl-action">
+                                    <ToolLine
+                                      label={
+                                        entry.tool === "spawn_worker" && entry.roleTitle
+                                          ? t("Delegate to {role}", { role: entry.roleTitle })
+                                          : t(toolLabelKey(entry.tool))
+                                      }
+                                    />
+                                  </div>
+                                ),
+                              )}
                             </div>
                           </div>
                         );
@@ -385,9 +396,9 @@ export default function RunExecution({
                         return (
                           <div key={item.key} data-kind="worker" className="run-tl-item">
                             <div className="run-worker-head">
-                              <span className="run-tl-kind">{t("worker")}</span>
                               <span className="run-worker-role">{role}</span>
                               <StatusDot status={workerStatus} label={statusLabel(workerStatus)} />
+                              <span className="run-tl-kind">{t("worker")}</span>
                             </div>
 
                             {objective ? (

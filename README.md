@@ -4,13 +4,13 @@
 
 > **品牌命名**：产品名已定为 **Milo**（曾用工作名 Molecule）；为兼容已生成应用，注入 SDK 的标识符保留 `window.Molecule.db` / `window.Molecule.visitorId`。
 
-**Status**: P0 本地实现完成并通过端到端验证；对话区重做（Milo 命名、折叠执行过程、worker 分支、状态点、版本卡内嵌对话框）已实现并完成真实 run 验证；待部署到 Railway + Postgres（当前本地预览：`http://localhost:3000`）。部署方式见 [Deploy](#deploy)。
+**Status**: 已部署 Railway + Neon：https://milo-production-953e7645.up.railway.app/ ；本地预览：`http://localhost:3000`。对话区已改为按真实时间线的 Milo / worker 过程（含 Milo 过程旁白、直接处理标识、版本卡内嵌对话框），并完成真实 run 与线上验证。部署方式见 [Deploy](#deploy)。
 
 ![Milo home: minimal Next.js-style landing](spikes/screenshots/final-home-milo-zh.png)
 
-![Milo chat with collapsible execution and version card](spikes/screenshots/final-builder-milo-zh.png)
+![Milo chat with collapsible execution and version card](spikes/screenshots/final-builder-timeline-collapsed-zh.png)
 
-![Milo execution tree with worker branches](spikes/screenshots/final-builder-milo-expanded-zh.png)
+![Milo execution timeline with natural-language notes and worker branches](spikes/screenshots/final-builder-timeline-expanded-zh.png)
 
 ![Workflow canvas with Milo and two workers](spikes/screenshots/final-workflow-milo-zh.png)
 
@@ -42,10 +42,13 @@
 - **运行时隔离**：生成应用运行在 `sandbox="allow-scripts"` iframe 中，没有 same-origin、cookies、localStorage、任意网络请求；数据只能通过注入 SDK 的 postMessage 桥访问。
 - **确定性校验**：`write_app` 用 `parse5` + `acorn` 检查 HTML 结构、JS 语法、禁用 API、外链资源和 SDK 使用；不包含 AI QA。
 - **每浏览器匿名 ID**：宿主给每个浏览器一个随机 `visitorId`（存在宿主页面的 localStorage），可用于“每浏览器一票”等场景；它不是登录或鉴权。
-- **对话区（Milo）**：最新一轮对话按“用户消息 → Milo 回复”组织；Milo 名字下方是可折叠的 **查看/收起执行过程**，右侧只显示状态点和耗时；默认折叠，只展示 Milo 对话框与内嵌的版本卡。展开后左侧一根竖线，按执行顺序展示 Milo 的实际工具动作（读取项目状态、创建 worker 等）和缩进的 worker 分支（每个 worker 一根横线，对齐状态点）。worker 用文字展示「目标 → 执行过程（实际工具调用）→ 总结」；状态是名字后的红/橙/绿点；不展示 worker 卡片、tabs、capability 或工具列表；最多 3 个 worker，运行时串行。
+- **对话区（Milo）**：最新一轮对话按“用户消息 → Milo 回复”组织；顶部大号 `Milo` 名字（无圆点，最大字号）下方是可折叠的 **查看/收起执行过程**（与 Milo 名字左对齐，不缩进），右侧只显示状态点和耗时；不展示 worker 数量。默认折叠，只展示 Milo 对话框与内嵌版本卡。
+- **真实时间线**：展开后只有时间线内容缩进；按真实发生顺序交替展示 `Milo`（读取/委派，带自然语言旁白）→ `worker`（名字与正文左对齐，状态点 + `WORKER` 小标识）→ `Milo` 回来 → 下一个 worker → `Milo` 汇总并回复。worker 分支展示「目标 → 执行过程（实际工具调用）→ 总结」，完成后显示 `完成 · 回到 Milo`；失败显示 `失败 · 回到 Milo`。不展示 worker 卡片、tabs、capability 或工具列表；最多 3 个 worker，运行时串行。旧 run 也能按事件顺序回放（没有旁白）。
+- **直接处理**：0 worker 的 run 也会显示执行过程入口；展开后为 Milo 的动作（如有）+ `Milo 直接回答`，不再出现“没有过程”的情况。
+- **Milo 过程旁白**：每次工具调用前，Milo 用一两句自然语言说明正在做什么、为什么；runtime 在模型响应返回后、工具执行前通过 `onLanguageModelCallEnd` 捕获中间文本（`lead_note` 事件），不会等 worker 跑完才出现。读取状态/产物后会先说一句再委派；旁白只是 Milo 自己的话，不是工具、不是强制步骤、不暴露隐藏思维链。旧 run 不会补旁白，新 run 才有；直接回答且不调用工具时没有旁白，最终回复本身就是内容。
 - **结果预览**：最新 run 创建的版本以现有版本卡展示在 Milo 对话框内（版本号、完整版本摘要、预览）；只展示该 run 的最高版本，不展示 v7 → v8 之类的中间链；点击预览切到右侧预览面板。版本摘要与 worker 总结完整展示，不再折叠。
-- **执行过程滚动**：展开后的执行过程区最高 420px，超出在区内滚动；未滚到底时底部显示一层淡出渐变；滚到底后渐变隐藏。Milo 动作、worker 分支仍按顺序完整渲染。
-- **细节打磨**：roster 去掉「智能体」标签，改为单行平铺 + 横向滑动；原生 `<select>` 换成自定义 run 菜单；「公开链接 / 发布 / 刷新」统一图标按钮；对话区移除旧 Working Process、worker lane/卡片、串行标签、全屏工作流页和聊天区工作流入口；展开/收起用裸箭头 icon，工具用扳手 icon（无边框/底色），Milo 动作是普通文本行；worker 总结与版本摘要使用紧凑 Markdown 字号。
+- **执行过程滚动**：展开后的执行过程区最高 420px，超出在区内滚动；未滚到底时底部显示一层淡出渐变；滚到底后渐变隐藏。Milo 旁白、动作、worker、返回、最终回复按真实顺序完整渲染。
+- **细节打磨**：roster 去掉「智能体」标签，改为单行平铺 + 横向滑动；原生 `<select>` 换成自定义 run 菜单；「公开链接 / 发布 / 刷新」统一图标按钮；对话区移除旧 Working Process、worker lane/卡片、串行标签、全屏工作流页和聊天区工作流入口；展开/收起用裸箭头 icon，工具用扳手 icon（无边框/底色），Milo 动作是普通文本行；worker 总结与版本摘要使用紧凑 Markdown 字号；顶部 Milo 名字大于内部 actor 名字，worker 名字与正文左对齐。
 - **统一视觉配色**：平台主色 indigo（用户气泡、Milo、主按钮、版本卡、选中态）；卡片白/浅灰底；emerald/amber/red 只用于状态点（成功/运行中/失败）；生成应用 v5 主按钮与强调色改为 indigo。
 - **对话图片上传（多模态）**：构建台输入框左下角「图片」按钮，支持选择、粘贴、拖拽 PNG/JPG/WebP/GIF，最多 4 张；大图会先在浏览器压缩到最长边 1600px 的 JPEG。图片随消息存进 `messages.images`、显示在对话里；含图对话自动切换到 `deepseek-v4-flash-vision-exp`，Milo 和 worker 都能看图；后续纯文字追问仍可引用最近的图片。图片是对话输入，不会成为应用的独立素材，也不是 AI 生图/素材库功能。
 - **中英文切换**：首页/构建台右上角可切换 `中文` / `EN`；通过 cookie 记忆，优先跟随浏览器 `Accept-Language`，服务端初始渲染不闪烁。界面、执行过程、版本区、Data 区均已翻译；新生成的应用文案与 Milo 回复跟随当前语言（旧应用内容不会自动翻译）。
@@ -154,9 +157,10 @@ pnpm build && pnpm start
 > 以下为历史与当前验证记录；旧记录中的 `Lead` 是 Milo 的内部角色名，`Working Process` / worker lane 是旧版对话 UI，已被当前执行过程 UI 取代。
 
 - **首页重做（2026-12-27，当前）**：Next.js 风格浅色极简——白底、细网格、居中大标题、黑字 + 单一蓝色强调、扁平白色输入卡和应用卡片；**无黑色背景、无渐变光晕、无渐变文字/按钮、无 3D**；去掉品牌副标题、右上角标签、顶部说明条、`无需登录。`、应用区说明等文案；保留标题、输入表单、示例与「你的应用」；中英文与移动端无横向溢出验证通过。
+- **时序时间线 + 过程旁白（2026-12-27，当前）**：执行区改为按事件真实顺序的 actor 时间线；顶部 Milo 字号最大且无点，执行过程标题左对齐、仅内容缩进；worker 名字与正文对齐；去掉 worker 数量标签；新增直接处理 run 的执行过程；捕获 Milo 中间文本为 `lead_note`，在读取状态、读产物、委派、worker 回传之间自然说话。真实编辑 run（书签应用 v4，95s）：4 条 Milo 旁白 + 2 个 worker + 2 次委派，事件顺序与 UI 一致；旧 run / Team Polls v8 / 电影 v3 仍按时间线；mock 播放与真实 run 均验证；临时项目已清理。旧对话区描述（单竖线 + worker 横线分支）已被此版本取代。
 - **执行过程滚动 + 版本摘要完整（2026-12-27，当前）**：移除摘要内联展开按钮；执行过程最高 420px、内部滚动，底部淡出渐变在未到底时显示、滚到底隐藏；版本卡与 worker 总结完整展示（保留 Markdown）；worker prompt 要求 `write_app` 版本摘要简洁（1–2 句、≤180 字符），详细根因放最终回复。验证 Team Polls（执行区 873px 内容/420px 视口、滚动到底渐变消失）与电影项目（736px/420px、v3 完整版本摘要）。
 - **品牌更名（2026-12-27，当前）**：产品名由 Molecule 改为 **Milo**；页面标题、首页/构建台 Logo、Code 视图虚拟 README、Agent prompt、README/技术文档同步；为兼容已生成应用，`window.Molecule.db` / `window.Molecule.visitorId` 标识符保留。历史生成应用 v1–v8 的页脚仍为旧品牌，后续新生成/修改生效。
-- **对话区重做（2026-12-27，当前）**：Milo 命名；默认折叠 `查看执行过程`，展开为 `收起执行过程`；左侧单竖线 + 每个 worker 一根横线，横线与名字后的状态点对齐；状态点绿/橙/红；worker 分支只展示目标、执行过程（实际工具调用，如写入应用）、总结；版本 v8 现有版本卡内嵌在 Milo 对话框内；移除旧 Working Process、worker 卡片、`1/2` 序号、`串行` 文案、聊天区工作流入口；真实 v8 run 与一次临时新应用 live run 验证（运行中橙色点、成功后折叠、版本卡、预览、工作流 Milo 节点、中英文）；临时项目已清理。
+- **对话区重做（2026-12-27，已被时序时间线取代）**：Milo 命名；默认折叠 `查看执行过程`，展开为 `收起执行过程`；左侧单竖线 + 每个 worker 一根横线，横线与名字后的状态点对齐；状态点绿/橙/红；worker 分支只展示目标、执行过程（实际工具调用，如写入应用）、总结；版本 v8 现有版本卡内嵌在 Milo 对话框内；移除旧 Working Process、worker 卡片、`1/2` 序号、`串行` 文案、聊天区工作流入口；真实 v8 run 与一次临时新应用 live run 验证（运行中橙色点、成功后折叠、版本卡、预览、工作流 Milo 节点、中英文）；临时项目已清理。
 - 生成：Lead → 动态 worker `Poll App Builder` → `commit_schema`（polls / options / votes）→ `write_app`；产出单文件 app。
 - 迭代：`Update the app: header gradient + emerald buttons` → 版本 2；schema 不变。
 - 数据：浏览器 A 创建 poll、浏览器 B 与 A 各投一票；两票写入 `votes`，`options.vote_count` 原子递增；同一浏览器刷新后显示已投票。
@@ -220,7 +224,7 @@ src/
     api/apps/[id]/data/route.ts  Data API
   components/
     BuilderClient.tsx            构建台：chat / roster / 执行过程 / 预览 / 版本
-    RunExecution.tsx             Milo 回复：折叠执行过程、worker 分支、状态点、版本卡
+    RunExecution.tsx             Milo 回复：时间线、过程旁白、状态点、版本卡
     WorkflowCanvas.tsx           工作流 Tab：React Flow 画布
     HomeClient.tsx
     AppFrame.tsx                 sandbox iframe + SDK postMessage 桥
@@ -255,14 +259,16 @@ docs/                            技术方案与 Agent 架构
 - **写锁与多标签页**：同一项目同时发起多个 run 的行为未做互斥；P0 假定单用户。
 - **成本**：用量记录在 `agent_runs.usage` / `agent_tasks.usage`；未做成本上限/配额 UI；一次生成约 60k tokens，一次编辑约 30k tokens（观测值）。
 - **运行时限制**：单次 run 有 step/worker 上限（Milo 6 steps、worker 10 steps、最多 3 workers、每个 run 300s 目标）；复杂需求可能需要多轮对话。
+- **过程旁白由模型生成**：句数和长短不固定；旧 run 没有 `lead_note`，不会补；直接回答且不调用工具时不会产生旁白，最终回复就是内容。
 - **无登录/无所有权**：任何知道 `/projects/<id>` 的人都可以编辑/发布；这是“无登录 + 单用户 Demo”的取舍。
 - **生成应用功能**：不支持任意 npm、后端服务、WebSocket、外部网络；仅单文件 HTML + 平台 SDK。
 - **Code 视图是虚拟拆分**：`styles.css` / `app.js` 从 `index.html` 中提取，并非磁盘上的多文件项目；`app/index.html` 是唯一构建产物。生成物保持单文件 HTML，不升级为多文件 file bundle；Code 视图只做文件夹形式展示。
 - **内联素材不单独展示**：应用中的 SVG / 图片以内联形式存在 `index.html` 中，Code 视图不创建 `assets/` 文件夹；不能引用外部图片/CDN。现有投票应用 v6 的中文界面内含 5 个内联 SVG 装饰，但它们不是独立文件。
 - **语言**：平台 UI 支持中文/English；应用内容语言在生成/编辑时由当前 UI 语言决定，已有版本不会自动重写。
-- **多 worker 仍为串行**：运行时单写者锁保证 worker 依次执行（最多 3 个）；对话区用缩进分支和状态点表达顺序，不显示「串行」文字；工作流画布仍用串行链和「创建」/「串行」边，不表示并行。
+- **多 worker 仍为串行**：运行时单写者锁保证 worker 依次执行（最多 3 个）；对话区用时间线与状态点表达顺序，不显示「串行」文字；工作流画布仍用串行链和「创建」/「串行」边，不表示并行。
 - **品牌迁移边界**：产品名已改为 Milo；运行时 SDK 标识符仍为 `window.Molecule.*`（兼容旧应用）；历史版本 v1–v8 的生成应用页脚仍是旧名 Molecule，尚未重写历史版本。
 - **对话区只展示最新一轮执行过程**：聊天区只保留消息历史，最新 run 的 tasks/events 用于执行过程；更早 run 的完整任务/工具/最终回复在「工作流」Tab 回放；刷新后不保留旧版展开状态。
+- **旧 run 不补过程旁白**：`lead_note` 只对新增 run 生效；此前已完成的 run（如本地 Team Polls v8、电影 v3）没有 Milo 的中间文本，只回放动作、worker 和最终回复。
 - **错误处理**：工具校验错误回传给模型修复；worker 失败后该分支显示红色状态点与真实错误；整个 run 失败时显示红色状态点和错误文本。没有重试/取消按钮，失败后需要重新发送；`worker_tool` 事件只持久化工具名，不单独记录每次工具调用失败，因此执行过程不展示工具级重试细节。
 - **工作流为只读回放**：画布 Tab 读取已持久化的 run/task/event/artifact；不提供重跑、取消、编辑或跨项目聚合；每 2 秒轮询（不是 SSE），最多展示最近 20 次 run；模型名未单独持久化，展示的是已记录的工具/事件/usage。
 - **工作流没有单独鉴权**：任何能打开该项目构建台的人都能通过「工作流」Tab 看到 run 历史；`GET /api/projects/[id]/workflow` 与项目其他 API 同级，无登录保护。

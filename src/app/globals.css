@@ -196,21 +196,22 @@ details.worker-summary[open] > summary::before {
 .run-worker-head {
   display: flex;
   align-items: center;
+  flex-wrap: wrap;
   gap: 6px;
-  height: 18px;
+  min-height: 18px;
   margin-bottom: 5px;
 }
 .run-worker-role {
-  font-size: 11.5px;
-  font-weight: 800;
+  font-size: 11px;
+  font-weight: 700;
   line-height: 1.4;
   color: #1e293b;
 }
 .run-label {
   margin-bottom: 2px;
-  font-size: 8px;
-  font-weight: 800;
-  letter-spacing: 0.08em;
+  font-size: 9px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
   text-transform: uppercase;
   color: #94a3b8;
 }
@@ -364,10 +365,10 @@ details.worker-summary[open] > summary::before {
   gap: 6px;
 }
 .run-tl-actor {
-  font-size: 11.5px;
-  font-weight: 800;
+  font-size: 10.5px;
+  font-weight: 700;
   line-height: 1.4;
-  color: #1e293b;
+  color: #334155;
 }
 .run-tl-note {
   font-size: 10px;
@@ -392,9 +393,16 @@ details.worker-summary[open] > summary::before {
   gap: 6px;
   padding: 3px 0;
 }
+.run-tl-note-text {
+  margin: 2px 0 1px;
+  white-space: pre-wrap;
+  font-size: 11px;
+  line-height: 1.7;
+  color: #475569;
+}
 .run-tl-return {
-  margin-top: 4px;
-  font-size: 9.5px;
+  margin-top: 6px;
+  font-size: 10px;
   font-weight: 500;
   color: #94a3b8;
 }
