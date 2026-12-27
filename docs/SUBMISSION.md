@@ -1,7 +1,7 @@
 # Milo — Atoms Demo 笔试提交文档 — Sam
 
 > **在线 Demo**：https://milo-production-953e7645.up.railway.app/  
-> **验收示例（已发布）**：https://milo-production-953e7645.up.railway.app/p/prj_25b42e43-2417-4c8d-8d3a-c14f1a70f318  
+> **验收示例（已发布）**：https://milo-production-953e7645.up.railway.app/p/prj_11a84155-cb00-47ff-80f4-6661b8e1d925  
 > **GitHub（public）**：https://github.com/Sammmmmmmy/milo  
 > 日期：2026-12-27
 
@@ -45,7 +45,7 @@ Milo 是一个面向 Web 应用生成的 Multi-Agent 系统：用户用自然语
 2. 展开“执行过程”，查看 Milo 旁白、工具动作、直接修改或委派 worker；在“工作流”查看并行/串行拓扑与结束节点。
 3. 发一条局部修改（例如改标题和按钮文案），观察 Milo 直接修改；再发一条涉及新表或较大构建的需求，观察委派 worker。
 4. 发布当前版本，打开 `/p/<projectId>` 公开链接，验证匿名访问与数据持久化。
-5. 可直接查看已发布验收示例：[阅读清单公开页](https://milo-production-953e7645.up.railway.app/p/prj_25b42e43-2417-4c8d-8d3a-c14f1a70f318)（线上新建 → 委派 worker 构建 → 发布；已验证添加书籍、刷新后保留）。
+5. 可直接查看已发布验收示例：[私人电影节公开页](https://milo-production-953e7645.up.railway.app/p/prj_11a84155-cb00-47ff-80f4-6661b8e1d925)。线上新建 → 委派“电影节排片表构建工”构建 v1 → 发布；随后修复了刷新丢数据与 `sandbox` 中 `confirm()` 被阻止导致删除无反应的问题，发布 v3。已验证添加影片、标记已看、评分、筛选、删除，刷新后数据保留。
 6. 线上已有历史测试项目；建议新建项目，以完整观察最新能力。
 
 ---
@@ -183,7 +183,7 @@ Next.js
 - **工程**：`pnpm build`、`tsc --noEmit`、`pnpm test:allowlist` 通过（Milo 8 个工具 / worker 7 个，worker 无 `spawn_worker`）。
 - **直接执行**：改标题（v3）、新增 `rating` schema（v4）均为无 worker；数据问答由 Milo `query_app_data` 直接回答。
 - **委派与并行**：新应用由 worker 建表并生成 v1；两个只读审查 worker 同时启动（11.12s），33.48s / 39.23s 分别结束，时间线标“并行”。
-- **线上端到端**：新建“阅读清单”→ 委派 worker → 发布 → 公开页添加《三体》，刷新后保留；首页、公开页与 `/api/health` 均 200。
+- **线上端到端**：新建“私人电影节”→ 委派“电影节排片表构建工”构建 → 修复持久化与删除确认问题 → 发布 v3；公开页添加影片、标记已看、评分、筛选、删除，刷新后保留；首页、公开页与 `/api/health` 均 200。
 
 ### 4.2 未实现项与已知限制
 
@@ -221,7 +221,7 @@ Next.js
 ## 6. 交付链接
 
 - **在线 Demo**：https://milo-production-953e7645.up.railway.app/
-- **验收示例（已发布）**：https://milo-production-953e7645.up.railway.app/p/prj_25b42e43-2417-4c8d-8d3a-c14f1a70f318
+- **验收示例（已发布）**：https://milo-production-953e7645.up.railway.app/p/prj_11a84155-cb00-47ff-80f4-6661b8e1d925
 - **GitHub 源码（public）**：https://github.com/Sammmmmmmy/milo
 - **简要说明文档（附件）**：`Milo-Atoms-Demo-Submission-Sam.pdf` / `.docx`
 - **健康检查**：https://milo-production-953e7645.up.railway.app/api/health
