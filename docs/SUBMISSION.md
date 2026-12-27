@@ -218,34 +218,7 @@ Next.js
 
 ---
 
-## 6. 界面截图与相关文档
-
-截图（GitHub）：
-
-- [首页](https://github.com/Sammmmmmmy/milo/blob/main/spikes/screenshots/final-home-milo-zh.png)
-- [Milo 直接修改应用（无 worker）](https://github.com/Sammmmmmmy/milo/blob/main/spikes/screenshots/final-builder-direct-edit-zh.png)
-- [执行过程与过程旁白](https://github.com/Sammmmmmmy/milo/blob/main/spikes/screenshots/final-builder-timeline-expanded-zh.png)
-- [工作流拓扑（并行 + 结束节点）](https://github.com/Sammmmmmmy/milo/blob/main/spikes/screenshots/final-workflow-end-parallel.png)
-- [线上验收示例：阅读清单公开页](https://github.com/Sammmmmmmy/milo/blob/main/spikes/screenshots/final-live-demo-public-zh.png)
-- [Markdown 表格渲染](https://github.com/Sammmmmmmy/milo/blob/main/spikes/screenshots/final-markdown-table.png)
-
-文档：
-
-- 简要说明文档 PDF：https://github.com/Sammmmmmmy/milo/blob/main/docs/Milo-Atoms-Demo-Submission-Sam.pdf
-- 简要说明文档 DOCX：https://github.com/Sammmmmmmy/milo/blob/main/docs/Milo-Atoms-Demo-Submission-Sam.docx
-- Markdown 源稿：https://github.com/Sammmmmmmy/milo/blob/main/docs/SUBMISSION.md
-
----
-
-## 7. AI 工具使用说明（可选）
-
-- 使用模型：`deepseek-v4-pro`（Milo / 代码与审查 worker）、`deepseek-v4-flash`（fast worker，可选）、`deepseek-v4-flash-vision-exp`（含图片对话）。
-- 调用方式：Vercel AI SDK 7 `ToolLoopAgent` 工具循环；用量记录于 `agent_runs.usage` / `agent_tasks.usage`。
-- 未单独导出账单截图；如回收处要求，可从 DeepSeek 控制台导出后附上。
-
----
-
-## 8. 交付链接
+## 6. 交付链接
 
 - **在线 Demo**：https://milo-production-953e7645.up.railway.app/
 - **验收示例（已发布）**：https://milo-production-953e7645.up.railway.app/p/prj_25b42e43-2417-4c8d-8d3a-c14f1a70f318
