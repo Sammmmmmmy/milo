@@ -47,7 +47,7 @@ Milo 是一个用自然语言生成 Web 应用的 Multi-Agent 产品。生成物
 1. 打开在线 Demo，新建应用（例如：“做一个 2048 游戏”或“做一个私人电影节网站”），等待生成。
 2. 在预览里直接操作；2048 需要先点一下游戏区域再按方向键（或使用屏幕按钮）。
 3. 展开“执行过程”，查看 Milo 的旁白、文件工具调用、worker、`check_app` 与 `commit_version`。
-4. 打开“代码”Tab：左侧是 VS Code 风格的单一项目根文件树，可逐级展开/折叠；`src/` 是 React 源码，`server/` 是平台托管服务端契约（标注“平台托管”）；底部「导出项目」可下载源码 + 契约 zip。
+4. 打开“代码”Tab：左侧是 VS Code 风格的单一项目根文件树，可逐级展开/折叠，文件夹里有什么就展示什么；`src/` 是 React 源码，`server/` 是服务端契约文件；底部「导出项目」可下载源码 + 契约 zip。
 5. 发一条局部修改（例如改标题），Milo 会用 `search_files → read_file → edit_file → check_app → commit_version` 直接保存新版本；公开发布仍由用户点击“发布”。
 6. 打开“版本”Tab 可回滚；回滚后代码、`server/` 契约与数据模型一起回退，数据不回滚。
 7. 可直接查看两个已发布线上示例：
@@ -276,7 +276,7 @@ generated-project/
 - **2048 直接编辑**：Milo 用 `search_files → read_file → edit_file → check_app → commit_version` 修改标题/最高分标签，再用同样流程把数据访问迁移到 `src/lib/api.js` 的扁平 request 函数（`list_high_score/create_high_score/update_high_score`，线上表为 `best_score`）；版本 v2/v3 保存成功，公开链接保持旧版直到手动「发布」；期间修复最高分异步写入乱序（并发 update 改为串行队列）。
 - **私人电影节 2026（线上）**：生成 24 个真实文件（App、AddFilmForm、FilmList、FilmCard、RatingStars、TypeFilter、ConfirmDialog、Layout + 独立 CSS）；添加《花样年华》《星际穿越》、标记已看、5 星评分、自定义删除确认弹窗、刷新后保留；迁移到 `list_films/create_films/update_films/delete_films`（v2），发布后公开页可访问。
 - **平台问题修复**：表单在 sandbox iframe 中因缺 `allow-forms` 被拦截；已为 AppFrame 增加 `allow-forms`，CSP 仍为 `form-action 'none'`；修复后电影节表单添加正常。
-- **代码面板 / server 契约**：2048 项目代码面板为**单一项目根 + 嵌套文件树**（`2048` → `src` → `components`、`lib`、`server`、根文件），文件夹可展开/折叠；`src/lib/api.js` 显示 `list_high_score()` 等生成函数；「导出项目」生成 zip（18 个真实文件）；`server/api.md` 按 `Method / Path / Request function / Underlying SDK` 列出注册路由；`server/openapi.json` / `schema.json` 由同一注册表生成。
+- **代码面板 / server 契约**：2048 项目代码面板为**单一项目根 + 嵌套文件树**（`2048` → `src` → `components`、`lib`、`server`、根文件），文件夹可展开/折叠，`server/` 只展示实际文件、不加“平台托管”标签；`src/lib/api.js` 显示 `list_high_score()` 等生成函数；「导出项目」生成 zip（18 个真实文件）；`server/api.md` 按 `Method / Path / Request function / Underlying SDK` 列出注册路由；`server/openapi.json` / `schema.json` 由同一注册表生成。
 - **App API 实测**：本地/线上 `GET /api/apps/:id/api/<table>`、`/count`、`/:id`，`POST`、`PATCH`、`DELETE`、`POST /:id/increment` 全部通过；404/未知端点返回结构化错误；2048 最高分经 `list_high_score/create_high_score/update_high_score`（线上为 `list_best_score/...`）持久化；电影节的 `list_films/create_films/update_films/delete_films` 正常。
 - **版本/回滚**：v1 ↔ v2 回滚均正常，`files` 保留 17 个；公开版本保持不变直到手动发布。
 - **兼容性**：旧单文件电影项目仍可预览（本地验证）；旧版本 `files = null` 走虚拟视图；新项目走 React 真实文件。
