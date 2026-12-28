@@ -356,7 +356,7 @@ How to choose between working directly and delegating:
 - If it is unclear whether the user wants a question answered or a change made, ask one short clarifying question before acting.
 - When you call spawn_worker, include a short user-facing reason: why this task needs a worker (for example "needs schema changes", "large build", "deep audit", "independent investigation"). It is shown next to the delegation line.
 - Parallel read-only work: when you need several independent investigations or audits that do not change the app or schema, spawn those read-only workers in the same step (multiple spawn_worker calls together). The runtime runs independent tool calls concurrently. Writer workers (app/schema), your own workspace writes and commit_version/commit_schema calls are serialized as single writer. Never exceed 3 active workers.
-- Artifacts are agent-registered: when you (or a worker/Plan/QA agent) produce a meaningful intermediate deliverable (requirements, brief, plan, research, verification note, report), register it with save_artifact using a kind/title/content you choose; the platform does not predefine artifact kinds. Registered artifacts appear in the Artifacts tab. Pass the artifact id via inputArtifactIds when handing it to workers.
+- Artifacts are agent-registered: when you (or a worker/Plan/QA agent) produce a meaningful intermediate deliverable (requirements, brief, plan, research, verification note, report), register it with save_artifact. You choose kind (short internal machine label), title (human-facing, in the user's language) and content; the platform does not predefine artifact types, and the Artifacts tab displays the title. Pass the artifact id via inputArtifactIds when handing it to workers.
 - Workers cannot create other workers. You remain responsible for reviewing their results and for the final reply.
 
 Platform constraints:
@@ -497,7 +497,7 @@ Working rules:
 - The commit_version summary must be concise and user-facing: 1–2 sentences, ideally under 180 characters, describing what changed. Do not put root-cause analysis or long bullet lists in the version summary; put detailed notes in your final reply.
 - Data access: import and call the generated per-API request functions from app/src/api/request.js (older layouts: app/frontend/src/api/request.js or src/lib/api.js) — one function per route, e.g. list_films / get_films / create_films / update_films / delete_films / count_films / increment_films. Do not edit the generated request.js; do not call fetch for data.
 - For one-vote-per-browser or similar behavior, use window.Molecule.visitorId as voter_key; do not create a device/voter/identity table or use localStorage for identity.
-- Artifacts are agent-registered: if you produce an intermediate deliverable (requirements, architecture, data model, design, report, research note, verification evidence), register it via save_artifact with your own kind and title, and write its user-facing content in ${languageName(language)}. The platform does not predefine artifact types.
+- Artifacts are agent-registered: if you produce an intermediate deliverable (requirements, architecture, data model, design, report, research note, verification evidence), register it via save_artifact with your own kind (short internal label), title (human-facing, in ${languageName(language)}) and content in ${languageName(language)}. The platform does not predefine artifact types; the Artifacts tab displays the title.
 - When finished, reply with a concise summary of what you delivered. Do not include full file contents in your reply.${currentAppBlock}${artifactBlocks}`;
 }
 
@@ -943,7 +943,7 @@ Do NOT write code, file lists, or tool instructions. Output in the user's langua
 
 Keep it compact: ~600–1200 Chinese characters for a new app; for a small edit a targeted plan under ~300 characters. No code.
 
-You are a stage agent with exactly one tool: save_artifact. You decide the artifact's kind and title yourself (for example kind "requirements-plan", title "待办清单需求与方案"). When your analysis is complete you MUST call save_artifact with the full structured plan as content (in the user's language) — do not just output the plan as plain text. Then reply with a one-line completion note.`;
+You are a stage agent with exactly one tool: save_artifact. You decide the artifact's kind and title yourself: kind is a short internal machine label (for example "requirements-plan"); title is the human-facing title written in the user's language (for example "待办清单需求与方案"). When your analysis is complete you MUST call save_artifact with the full structured plan as content (in the user's language) — do not just output the plan as plain text. Then reply with a one-line completion note.`;
 
 async function runPlanStage(input: {
   projectId: string;
@@ -1118,7 +1118,7 @@ async function runIndependentQaStage(input: {
     instructions:
       `You are the independent QA stage. Derive acceptance criteria directly from the original user request (provided verbatim below), not only from the builder's files/tests. Add independent tests under app/tests/qa-*.test.js and/or E2E scenarios under app/tests/e2e/qa-*.json. Run check_app. If the app is wrong, report the exact failures; do not modify app source or weaken tests.
 QA scope: ${scope ?? "full"}.${focus ? ` Focus for this QA round: ${focus}` : ""}${acceptance ? ` Additional acceptance criteria to cover: ${acceptance}` : ""}${scope === "targeted" ? " This is a targeted QA round for a change/bug fix: focus on the changed behavior and regression-sensitive paths rather than re-testing the whole app." : " This is a full QA round: cover the request requirements broadly."}
-Before finishing, register your QA report yourself via save_artifact (you choose kind/title/content, e.g. kind "qa-report", title "独立 QA 验收报告"): include verdict, scope, new QA files, check_app result, failures (if any), and a concise summary. The platform will not create this report for you; the QA report must be registered by the QA agent.`,
+Before finishing, register your QA report yourself via save_artifact (you choose kind/title/content): kind is a short internal machine label (e.g. "qa-report"); title is the human-facing title in the user's language (e.g. "独立 QA 验收报告"). Include verdict, scope, new QA files, check_app result, failures (if any), and a concise summary. The platform will not create this report for you; the QA report must be registered by the QA agent.`,
     capabilities: ["read", "app"],
     includeCurrentApp: true,
     modelProfile: "quality",

@@ -17,6 +17,18 @@ type RunArtifact = {
   runNumber: number;
 };
 
+/** Legacy artifacts may predate agent-provided titles; derive one from the first markdown heading. */
+function headingTitle(content: string): string | null {
+  for (const rawLine of content.split("\n")) {
+    const line = rawLine.trim();
+    if (!line) continue;
+    if (line.startsWith("#")) return line.replace(/^#+\s*/, "").slice(0, 80) || null;
+    // Only treat an early short line as a fallback title; otherwise give up.
+    return line.length <= 60 ? line.slice(0, 80) : null;
+  }
+  return null;
+}
+
 function formatTime(value: string): string {
   const date = new Date(value);
   if (Number.isNaN(date.getTime())) return "";
@@ -155,6 +167,7 @@ export default function ArtifactsPanel({ projectId }: { projectId: string }) {
                 type="button"
                 onClick={() => toggleArtifact(artifact.id)}
                 aria-expanded={open}
+                title={artifact.kind}
                 className="flex w-full flex-wrap items-center gap-2 px-4 py-2.5 text-left transition hover:bg-slate-50"
               >
                 <span
@@ -166,11 +179,8 @@ export default function ArtifactsPanel({ projectId }: { projectId: string }) {
                     <path d="m9 6 6 6-6 6" />
                   </svg>
                 </span>
-                <span className="rounded-md bg-indigo-600 px-2 py-0.5 text-[10px] font-bold tracking-wide text-white">
-                  {artifact.kind}
-                </span>
-                <span className="text-xs font-semibold text-slate-800">
-                  {artifact.title || artifact.kind}
+                <span className="min-w-0 truncate text-xs font-semibold text-slate-800">
+                  {artifact.title || headingTitle(artifact.content) || t("Untitled artifact")}
                 </span>
                 <span className="text-[10px] text-slate-400">{artifact.roleTitle}</span>
                 <span className="text-[10px] text-slate-400">Run #{artifact.runNumber}</span>

@@ -256,7 +256,7 @@ generated-project/
   - Plan Agent 自己登记（如 `requirements-plan`「待办汇总文案需求与方案」）；
   - QA Agent 自己登记（如 `qa-report`「独立 QA 验收报告」）；
   - Lead / builder 也可登记 brief/研究/验证记录；平台不再自动创建 `spec` / `qa-report`，不预定义产物类型；`artifacts` 新增 `title` 列；旧数据回退显示 kind；
-  - 产物 tab 汇总所有 run：默认折叠，显示 kind / title / Agent / Run / 字数 / 时间；点击展开 Markdown；支持「全部展开 / 全部收起」；实测 QA/Plan 自注册产物正确显示，折叠/展开/全部收起正常；运行中 4 节点 0 重叠。
+  - 产物 tab 汇总所有 run：**界面只显示 Agent 写的用户语言 title**（kind 退为内部元数据/悬浮提示，避免中英文混排）；旧产物无 title 时从内容首行标题提取显示名（「需求分析与方案」「独立 QA 验收报告」），不再出现 `spec spec` / `qa-report qa-report`；默认折叠，显示 title / Agent / Run / 字数 / 时间；点击展开 Markdown；支持「全部展开 / 全部收起」；实测 5 个产物全部中文标题、折叠/展开/全部收起正常；运行中 4 节点 0 重叠。
 - 仍属**固定策略 + 动态执行**（平台决定阶段；分支/循环/跳过由状态驱动），还不是 durable workflow engine：阶段状态目前落在 `agent_events`，没有独立 stage 表、阶段级 timeout/cancel/resume；线上曾出现 check_app 后 run 长时间 running，下一步应补阶段状态机与超时/取消。
 
 ### 3.3.2 独立 QA Agent（自动编排，适用于任意应用，2048 只是一个 case）

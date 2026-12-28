@@ -237,6 +237,8 @@ const zh: Record<string, string> = {
   "Expand": "展开",
   "Collapse": "收起",
   chars: "字",
+  "Untitled artifact": "未命名产物",
+  Artifact: "产物",
   "Agent-registered artifacts": "Agent 注册的产物",
   "No artifacts yet": "暂无产物",
   "Artifacts are registered by the agent that produces them; the platform does not predefine artifact types.": "产物由产出它的 Agent 自行登记；平台不预定义产物类型。",

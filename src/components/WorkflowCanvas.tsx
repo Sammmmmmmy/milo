@@ -114,6 +114,16 @@ function groupWorkers(tasks: AgentTask[], events: AgentEvent[]): WorkerGroup[] {
   return groups.map((group) => ({ tasks: group.tasks, parallel: group.tasks.length > 1 }));
 }
 
+function artifactHeading(content: string): string | null {
+  for (const rawLine of content.split("\n")) {
+    const line = rawLine.trim();
+    if (!line) continue;
+    if (line.startsWith("#")) return line.replace(/^#+\s*/, "").slice(0, 80) || null;
+    return line.length <= 60 ? line.slice(0, 80) : null;
+  }
+  return null;
+}
+
 function initials(name: string): string {
   const trimmed = name.trim();
   if (!trimmed) return "W";
@@ -1072,7 +1082,7 @@ export default function WorkflowCanvas({ projectId }: { projectId: string }) {
                         title={artifact.content.slice(0, 300)}
                         className="rounded-md bg-indigo-50 px-1.5 py-0.5 text-[9px] font-semibold text-indigo-700 ring-1 ring-indigo-100"
                       >
-                        {artifact.title || artifact.kind}
+                        {artifact.title || artifactHeading(artifact.content) || t("Artifact")}
                       </span>
                     ))}
                   </div>
