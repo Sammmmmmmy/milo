@@ -63,7 +63,10 @@
     - `name` = 产物名称（Agent 用用户语言自选，如「待办汇总文案需求与方案」「独立 QA 验收报告」）；
     - 任何 Agent（Lead / worker / Plan / QA）产出中间结果时自己调用 `save_artifact(type, name, content)` 登记；平台不预定义产物类型、不自动生成；
     - `artifacts` 表新增 `type`/`name`（旧 `kind`/`title` 仅兼容；旧数据迁移为 `type=markdown`，name 取旧 title/首行标题）。
-    - 产物 tab：简约列表（一个圆角容器 + 细分隔线），标题后**纯文本 count**（无边框）；每行 = type 文件类型标签 + 产物名称 + 所属 Agent + Run + 字数 + 时间；默认折叠；点击展开 Markdown/代码；「全部展开 / 全部收起」为轻量文字按钮；每 3s 刷新。
+    - 产物 tab：**左侧目录 + 右侧阅读**双栏交互（替代手风琴）：
+      * 左栏：标题 + 纯文本 count（无边框）；每条 = 文档图标 + 产物名称 + type 文件类型 + Agent + Run；选中项细指示条 + 白色浅浮层；
+      * 右栏：type 标签、Agent/Run/时间/字数、「复制」按钮、产物名称、Markdown 阅读区（max-w 720、行高舒适）；点击左栏切换；
+      * 移动端：目录 → 点击进入阅读 → 返回；空状态/加载态简化；每 3s 刷新。
   - **E2E 场景（QA 编写）**：JSON DSL（fill/click/press/expectText/expectNoText/reload/wait），`check_app` 用 jsdom + mock SDK 执行；同一套场景可用真实 Chrome + 真实 API/DB 回放（`scripts/qa-e2e-scenarios.mjs`）。
   - **隐藏回归集**：`qa/hidden/`（例如 todo-crud.json）+ 平台内部 2048 方向/持久化门禁不进入生成项目；Builder/QA 不可见（防过拟合），但用户/evaluator/CI 可见可审；`pnpm test:qa-hidden`、`pnpm test:e2e`。
   - **独立方向验收**：对 2048 类应用，用固定单块棋盘直接调用生成项目导出的纯 `move(board, direction)`（支持 4×4 或扁平 16 数组、多种别名/返回形状），校验 right/down/left/up；失败给出具体坐标和“right/down 旋转互换”提示；
