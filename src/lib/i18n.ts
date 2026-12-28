@@ -240,11 +240,8 @@ const zh: Record<string, string> = {
   "Untitled artifact": "未命名产物",
   Artifact: "产物",
   "File type": "文件类型",
-  "type (file) + name, registered by the producing agent": "type = 文件类型，name = 产物名称，均由产出的 Agent 自己登记",
-  "Artifacts are registered by the agent that produces them: type is the file type (e.g. markdown) and name is the artifact name.": "产物由产出的 Agent 自行登记：type 是文件类型（如 markdown），name 是产物名称。",
   "Agent-registered artifacts": "Agent 注册的产物",
   "No artifacts yet": "暂无产物",
-  "Artifacts are registered by the agent that produces them": "由产出它的 Agent 自行登记（按时间倒序）",
   // Dynamic workflow page
   Workflow: "工作流",
   "View workflow": "查看工作流",

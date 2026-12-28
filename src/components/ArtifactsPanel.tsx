@@ -132,9 +132,6 @@ export default function ArtifactsPanel({ projectId }: { projectId: string }) {
           </svg>
         </div>
         <div className="text-sm font-semibold text-slate-700">{t("No artifacts yet")}</div>
-        <p className="max-w-xs text-xs leading-5 text-slate-400">
-          {t("Artifacts are registered by the agent that produces them: type is the file type (e.g. markdown) and name is the artifact name.")}
-        </p>
       </div>
     );
   }
