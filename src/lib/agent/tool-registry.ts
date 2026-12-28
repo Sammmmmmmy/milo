@@ -92,7 +92,7 @@ export const TOOL_REGISTRY: Record<ToolName, ToolMeta> = {
     capability: "artifact",
     label: "Register artifact",
     description:
-      "register an intermediate artifact you produced (plan, requirements, report, research note, verification evidence, etc.). kind = short internal machine label; title = human-facing title in the user's language (shown in the platform's Artifacts tab); content = full artifact. The agent chooses all three; artifacts can be passed to workers via inputArtifactIds.",
+      "register an intermediate artifact you produced (plan, requirements, report, research note, verification evidence, etc.). type = file type (markdown/json/text/code/html/csv; use markdown for prose/reports), name = human-readable artifact name in the user's language, content = full artifact. The Artifacts tab shows type + name; artifacts can be passed to workers via inputArtifactIds.",
   },
   commit_schema: {
     capability: "schema",

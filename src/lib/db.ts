@@ -115,11 +115,26 @@ async function createPlatformSchema(client: PoolClient): Promise<void> {
         run_id text,
         task_id text,
         kind text NOT NULL,
+        type text,
+        name text,
         title text,
         content text NOT NULL,
         created_at timestamptz NOT NULL DEFAULT now()
       );
       ALTER TABLE artifacts ADD COLUMN IF NOT EXISTS title text;
+      ALTER TABLE artifacts ADD COLUMN IF NOT EXISTS type text;
+      ALTER TABLE artifacts ADD COLUMN IF NOT EXISTS name text;
+      -- Legacy rows stored the artifact category in kind and had no title. Move
+      -- that category to type, derive name from title, and use kind for the file
+      -- type (legacy content was markdown).
+      UPDATE artifacts SET
+        type = 'markdown',
+        name = COALESCE(name, title),
+        kind = 'markdown'
+      WHERE kind NOT IN ('markdown', 'json', 'text', 'code', 'html', 'csv');
+      UPDATE artifacts SET type = 'markdown'
+      WHERE type IS NULL OR type NOT IN ('markdown', 'json', 'text', 'code', 'html', 'csv');
+      UPDATE artifacts SET name = COALESCE(name, title) WHERE name IS NULL;
 
       CREATE TABLE IF NOT EXISTS app_schema_migrations (
         id bigserial PRIMARY KEY,

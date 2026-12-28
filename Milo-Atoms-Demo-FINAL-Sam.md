@@ -252,11 +252,11 @@ generated-project/
 - **先分析再开发**：新应用或会修改应用的请求，平台在写代码前自动运行独立 Plan Stage；纯问答跳过。Plan 输出《需求分析与方案》：范围/不做项、关键假设、数据模型（≤4 表/8 列、仅追加）、页面与交互、**可测试验收标准**（含常见失败模式：方向映射、合并、最高分单行/刷新、快速输入、CRUD/回滚等）、测试计划、风险。
 - Plan 保存为 `spec` artifact，同时注入 Lead（按方案实现、把验收标准传给 worker）与独立 QA（按原始需求 + 方案验收）；Plan 作为独立任务节点出现在时间线/工作流中。
 - **Dynamic workflow 接入工作流视图**：运行时仍写入 `workflow_stage` 事件（stage=plan/qa/finalize，status=started/succeeded/failed/skipped，round、detail、耗时）供审计/数据使用；但**「编排阶段」横条 UI 已按要求移除**（用户在节点里已能看到 Plan/QA）。Workflow 视图（ReactFlow）**从左到右布局**（串行阶段按列向右，同阶段并行 worker 在同一列上下堆叠）；节点连接点统一在顶部 40px、`straight` 直线边；运行中节点坐标按当前任务图每轮重算，修复了新增 worker/End 时旧坐标重叠、刷新才正常的问题；`fitView` 的 padding 改为百分比字符串并自动/按钮适配。
-- **产物 tab（Agent 自注册，非平台写死）**：产物类型/标题/内容由产出它的 Agent 自己决定，通过 `save_artifact(kind, title, content)` 登记：
-  - Plan Agent 自己登记（如 `requirements-plan`「待办汇总文案需求与方案」）；
-  - QA Agent 自己登记（如 `qa-report`「独立 QA 验收报告」）；
-  - Lead / builder 也可登记 brief/研究/验证记录；平台不再自动创建 `spec` / `qa-report`，不预定义产物类型；`artifacts` 新增 `title` 列；旧数据回退显示 kind；
-  - 产物 tab 汇总所有 run：**界面只显示 Agent 写的用户语言 title**（kind 退为内部元数据/悬浮提示，避免中英文混排）；旧产物无 title 时从内容首行标题提取显示名（「需求分析与方案」「独立 QA 验收报告」），不再出现 `spec spec` / `qa-report qa-report`；默认折叠，显示 title / Agent / Run / 字数 / 时间；点击展开 Markdown；支持「全部展开 / 全部收起」；实测 5 个产物全部中文标题、折叠/展开/全部收起正常；运行中 4 节点 0 重叠。
+- **产物（Agent 自注册，最终模型）**：产物只有 **`type` + `name` + `content`**：
+  - `type` = 文件类型（`markdown`，可选 json/text/code/html/csv）；`name` = 产物名称（Agent 用用户语言自选）；平台不预定义产物类型，也不再自动创建 `spec`/`qa-report`；
+  - Plan/QA/Lead/worker 产出时自己调用 `save_artifact(type, name, content)`；实测 Plan 登记 `type=markdown`、name「空状态快捷键提示需求与方案」，QA 登记 `type=markdown`、name「独立 QA 验收报告」；
+  - 旧数据迁移：`type=markdown`，name 取旧 title/首行标题（「需求分析与方案」「独立 QA 验收报告」），不再出现 `spec`/`qa-report` 或中英混杂；
+  - 产物 tab 改版：一个圆角列表容器 + 细分隔线，标题后纯文本 count（无边框）；每行 = 文件类型标签 + 产物名称 + Agent + Run + 字数 + 时间；默认折叠、点击展开、全部展开/全部收起（轻量文字按钮）；实测 7 个产物、折叠/展开正常，截图 `final-artifacts-collapsed.png` / `final-artifacts-expanded.png`。
 - 仍属**固定策略 + 动态执行**（平台决定阶段；分支/循环/跳过由状态驱动），还不是 durable workflow engine：阶段状态目前落在 `agent_events`，没有独立 stage 表、阶段级 timeout/cancel/resume；线上曾出现 check_app 后 run 长时间 running，下一步应补阶段状态机与超时/取消。
 
 ### 3.3.2 独立 QA Agent（自动编排，适用于任意应用，2048 只是一个 case）
@@ -381,7 +381,7 @@ generated-project/
   - 新应用（本地待办）：Lead 调用 `plan_stage` → 构建 worker → `qa_stage(full)` → QA 自动提交 v2；无自动 Plan/QA 前后钩子；Workflow 阶段条显示需求分析/独立 QA/收尾；QA 产出 2 个验收产物；
   - 下一轮 bug 修复：Lead 未调 plan，直接读码→修复→补测试→commit v3；未调 qa_stage，平台 Guardrail 在最终回复标记“未独立 QA 验证”，Workflow 显示 `qa skipped → finalize`（Lead 不再被强制走固定流程）；
   - 改标题 run：`plan_stage → build(v5) → qa_stage(R1) → v6 → finalize`，QA 生成 5 个验收产物；真实浏览器回放 QA 场景 PASS；隐藏 todo 回归 PASS；
-  - 运行中/产物：带 Plan+QA 的功能变更运行中 4 节点 0 重叠（修复旧坐标保留）；Plan Agent 自注册 `requirements-plan`「待办汇总文案需求与方案」，QA Agent 自注册 `qa-report`「独立 QA 验收报告」；产物 tab 默认折叠，点击/全部展开/全部收起正常；Workflow 编排阶段横条已移除。
+  - 运行中/产物：带 Plan+QA 的功能变更运行中 4 节点 0 重叠（修复旧坐标保留）；Plan Agent 自注册 `type=markdown` /「空状态快捷键提示需求与方案」，QA Agent 自注册 `type=markdown` /「独立 QA 验收报告」；产物 tab 简约列表、纯文本 count、默认折叠，点击/全部展开/全部收起正常；Workflow 编排阶段横条已移除。
   - 仍缺：独立 stage 状态机/阶段级超时取消；QA 跳过时是否要更强门禁（当前仅标记未验证，不阻断）；跨模型 QA。
 - **独立 QA Agent / E2E / 隐藏回归**：
   - 自动编排：本地待办改标题 run——Lead 提交 v3 → 自动 QA 阶段（独立 worker，DeepSeek quality）生成 3 个独立验收文件（`qa-title.test.js`、`qa-todoLogic.test.js`、`e2e/qa-title.json`）→ check_app（单测+E2E场景+冒烟）通过 → 平台自动提交 v4（19 文件）→ 最终回复附 QA 总结。

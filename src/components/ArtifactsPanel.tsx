@@ -7,8 +7,8 @@ import type { WorkflowRun } from "@/lib/types";
 
 type RunArtifact = {
   id: string;
-  kind: string;
-  title: string | null;
+  type: string;
+  name: string | null;
   content: string;
   createdAt: string;
   runId: string;
@@ -17,13 +17,21 @@ type RunArtifact = {
   runNumber: number;
 };
 
-/** Legacy artifacts may predate agent-provided titles; derive one from the first markdown heading. */
+const TYPE_LABEL: Record<string, string> = {
+  markdown: "markdown",
+  json: "json",
+  text: "text",
+  code: "code",
+  html: "html",
+  csv: "csv",
+};
+
+/** Legacy artifacts may predate agent-provided names; derive one from the first markdown heading. */
 function headingTitle(content: string): string | null {
   for (const rawLine of content.split("\n")) {
     const line = rawLine.trim();
     if (!line) continue;
     if (line.startsWith("#")) return line.replace(/^#+\s*/, "").slice(0, 80) || null;
-    // Only treat an early short line as a fallback title; otherwise give up.
     return line.length <= 60 ? line.slice(0, 80) : null;
   }
   return null;
@@ -57,8 +65,8 @@ export default function ArtifactsPanel({ projectId }: { projectId: string }) {
             const task = (run.tasks ?? []).find((item) => item.id === artifact.taskId);
             list.push({
               id: artifact.id,
-              kind: artifact.kind,
-              title: artifact.title ?? null,
+              type: artifact.type,
+              name: artifact.name ?? null,
               content: artifact.content,
               createdAt: artifact.createdAt,
               runId: run.id,
@@ -115,91 +123,109 @@ export default function ArtifactsPanel({ projectId }: { projectId: string }) {
   if (grouped.length === 0) {
     return (
       <div className="flex flex-1 flex-col items-center justify-center gap-2 p-10 text-center">
-        <div className="grid h-12 w-12 place-items-center rounded-2xl bg-indigo-50 text-xl">🗂</div>
+        <div className="grid h-11 w-11 place-items-center rounded-2xl bg-slate-100 text-slate-400">
+          <svg viewBox="0 0 24 24" aria-hidden className="h-5 w-5" fill="none" stroke="currentColor" strokeWidth="1.6">
+            <path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z" />
+            <path d="M14 3v5h5M9 13h6M9 17h4" />
+          </svg>
+        </div>
         <div className="text-sm font-semibold text-slate-700">{t("No artifacts yet")}</div>
         <p className="max-w-xs text-xs leading-5 text-slate-400">
-          {t("Artifacts are registered by the agent that produces them; the platform does not predefine artifact types.")}
+          {t("Artifacts are registered by the agent that produces them: type is the file type (e.g. markdown) and name is the artifact name.")}
         </p>
       </div>
     );
   }
 
   return (
-    <div className="scrollbar-thin min-h-0 flex-1 overflow-y-auto bg-slate-50/60 p-4">
-      <div className="mb-3 flex items-center gap-2">
-        <span className="text-xs font-bold text-slate-700">{t("Agent-registered artifacts")}</span>
-        <span className="rounded-full bg-indigo-50 px-2 py-0.5 text-[10px] font-semibold text-indigo-600 ring-1 ring-indigo-100">
-          {grouped.length}
-        </span>
-        <span className="hidden text-[10px] text-slate-400 sm:inline">
-          {t("Artifacts are registered by the agent that produces them")}
-        </span>
-        <div className="ml-auto flex items-center gap-1">
-          <button
-            type="button"
-            onClick={() => setExpanded(new Set(grouped.map((artifact) => artifact.id)))}
-            disabled={allExpanded}
-            className="rounded-md border border-slate-200 bg-white px-2 py-1 text-[10px] font-semibold text-slate-600 transition hover:border-indigo-200 hover:bg-indigo-50 hover:text-indigo-700 disabled:cursor-default disabled:opacity-40"
-          >
-            {t("Expand all")}
-          </button>
-          <button
-            type="button"
-            onClick={() => setExpanded(new Set())}
-            disabled={expanded.size === 0}
-            className="rounded-md border border-slate-200 bg-white px-2 py-1 text-[10px] font-semibold text-slate-600 transition hover:border-indigo-200 hover:bg-indigo-50 hover:text-indigo-700 disabled:cursor-default disabled:opacity-40"
-          >
-            {t("Collapse all")}
-          </button>
-        </div>
-      </div>
-      <div className="space-y-3">
-        {grouped.map((artifact) => {
-          const open = expanded.has(artifact.id);
-          return (
-            <article
-              key={artifact.id}
-              className={`overflow-hidden rounded-2xl border bg-white shadow-sm transition ${
-                open ? "border-indigo-200" : "border-slate-200"
-              }`}
+    <div className="scrollbar-thin min-h-0 flex-1 overflow-y-auto bg-[#fafbfc]">
+      <div className="mx-auto w-full max-w-5xl px-6 py-5">
+        <div className="mb-4 flex flex-wrap items-baseline gap-x-2.5 gap-y-1">
+          <h2 className="text-[15px] font-semibold tracking-tight text-slate-900">
+            {t("Agent-registered artifacts")}
+          </h2>
+          <span className="text-xs tabular-nums text-slate-400">{grouped.length}</span>
+          <span className="hidden text-[11px] text-slate-400 sm:inline">
+            {t("type (file) + name, registered by the producing agent")}
+          </span>
+          <div className="ml-auto flex items-center gap-4 text-[11px] font-medium">
+            <button
+              type="button"
+              onClick={() => setExpanded(new Set(grouped.map((artifact) => artifact.id)))}
+              disabled={allExpanded}
+              className="text-slate-500 transition hover:text-indigo-600 disabled:cursor-default disabled:opacity-35"
             >
-              <button
-                type="button"
-                onClick={() => toggleArtifact(artifact.id)}
-                aria-expanded={open}
-                title={artifact.kind}
-                className="flex w-full flex-wrap items-center gap-2 px-4 py-2.5 text-left transition hover:bg-slate-50"
-              >
-                <span
-                  className={`grid h-4 w-4 shrink-0 place-items-center text-slate-400 transition-transform ${
-                    open ? "rotate-90" : ""
-                  }`}
+              {t("Expand all")}
+            </button>
+            <button
+              type="button"
+              onClick={() => setExpanded(new Set())}
+              disabled={expanded.size === 0}
+              className="text-slate-500 transition hover:text-indigo-600 disabled:cursor-default disabled:opacity-35"
+            >
+              {t("Collapse all")}
+            </button>
+          </div>
+        </div>
+
+        <div className="overflow-hidden rounded-2xl border border-slate-200/70 bg-white shadow-[0_1px_2px_rgba(15,23,42,0.03)]">
+          {grouped.map((artifact, index) => {
+            const open = expanded.has(artifact.id);
+            return (
+              <div key={artifact.id} className={index === 0 ? "" : "border-t border-slate-100"}>
+                <button
+                  type="button"
+                  onClick={() => toggleArtifact(artifact.id)}
+                  aria-expanded={open}
+                  title={`type: ${artifact.type}`}
+                  className="group flex w-full items-center gap-3 px-4 py-3.5 text-left transition hover:bg-slate-50/70"
                 >
-                  <svg viewBox="0 0 24 24" aria-hidden className="h-3 w-3" fill="none" stroke="currentColor" strokeWidth="2.5">
+                  <svg
+                    viewBox="0 0 24 24"
+                    aria-hidden
+                    className={`h-3.5 w-3.5 shrink-0 text-slate-300 transition-transform duration-150 group-hover:text-slate-500 ${
+                      open ? "rotate-90" : ""
+                    }`}
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="2"
+                  >
                     <path d="m9 6 6 6-6 6" />
                   </svg>
-                </span>
-                <span className="min-w-0 truncate text-xs font-semibold text-slate-800">
-                  {artifact.title || headingTitle(artifact.content) || t("Untitled artifact")}
-                </span>
-                <span className="text-[10px] text-slate-400">{artifact.roleTitle}</span>
-                <span className="text-[10px] text-slate-400">Run #{artifact.runNumber}</span>
-                <span className="ml-auto flex items-center gap-2 text-[10px] text-slate-400">
-                  <span>
-                    {artifact.content.length} {t("chars")}
+                  <span className="flex min-w-0 flex-1 flex-wrap items-center gap-x-2.5 gap-y-0.5">
+                    <span
+                      title={`type: ${artifact.type}`}
+                      className="rounded bg-slate-100 px-1.5 py-0.5 font-mono text-[9px] font-medium lowercase tracking-wide text-slate-500"
+                    >
+                      {TYPE_LABEL[artifact.type] ?? artifact.type}
+                    </span>
+                    <span className="min-w-0 truncate text-[13px] font-semibold text-slate-900">
+                      {artifact.name || headingTitle(artifact.content) || t("Untitled artifact")}
+                    </span>
+                    <span className="text-[11px] text-slate-400">{artifact.roleTitle}</span>
+                    <span className="text-[11px] text-slate-300">·</span>
+                    <span className="text-[11px] text-slate-400">Run #{artifact.runNumber}</span>
                   </span>
-                  <span>{formatTime(artifact.createdAt)}</span>
-                  <span className="font-semibold text-indigo-600">{open ? t("Collapse") : t("Expand")}</span>
-                </span>
-              </button>
-              {open ? (
-                <div className="scrollbar-thin max-h-[460px] overflow-y-auto border-t border-slate-100 px-4 py-3 text-[12px] leading-6 text-slate-700">
-                  <MarkdownLite text={artifact.content} />
-                </div>
-              ) : null}
-            </article>
-          );
-        })}
+                  <span className="flex shrink-0 items-center gap-3 text-[11px] tabular-nums text-slate-400">
+                    <span className="hidden sm:inline">{artifact.content.length} {t("chars")}</span>
+                    <span className="hidden md:inline">{formatTime(artifact.createdAt)}</span>
+                  </span>
+                </button>
+                {open ? (
+                  <div className="scrollbar-thin max-h-[460px] overflow-y-auto border-t border-slate-100 bg-slate-50/40 px-5 py-4 text-[12px] leading-6 text-slate-700">
+                    {artifact.type === "markdown" ? (
+                      <MarkdownLite text={artifact.content} />
+                    ) : (
+                      <pre className="whitespace-pre-wrap break-words font-mono text-[11px] leading-5 text-slate-700">
+                        {artifact.content}
+                      </pre>
+                    )}
+                  </div>
+                ) : null}
+              </div>
+            );
+          })}
+        </div>
       </div>
     </div>
   );

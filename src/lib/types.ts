@@ -115,10 +115,10 @@ export type Artifact = {
   projectId: string;
   runId: string | null;
   taskId: string | null;
-  /** Agent-chosen type label (free-form; the platform does not define artifact kinds). */
-  kind: string;
-  /** Agent-chosen human title, if the registering agent provided one. */
-  title?: string | null;
+  /** Agent-chosen artifact type/category in user language (e.g. 需求方案, QA 验收报告). */
+  type: string;
+  /** Agent-chosen human-readable artifact name. */
+  name: string | null;
   content: string;
   createdAt: string;
 };

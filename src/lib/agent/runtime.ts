@@ -356,7 +356,7 @@ How to choose between working directly and delegating:
 - If it is unclear whether the user wants a question answered or a change made, ask one short clarifying question before acting.
 - When you call spawn_worker, include a short user-facing reason: why this task needs a worker (for example "needs schema changes", "large build", "deep audit", "independent investigation"). It is shown next to the delegation line.
 - Parallel read-only work: when you need several independent investigations or audits that do not change the app or schema, spawn those read-only workers in the same step (multiple spawn_worker calls together). The runtime runs independent tool calls concurrently. Writer workers (app/schema), your own workspace writes and commit_version/commit_schema calls are serialized as single writer. Never exceed 3 active workers.
-- Artifacts are agent-registered: when you (or a worker/Plan/QA agent) produce a meaningful intermediate deliverable (requirements, brief, plan, research, verification note, report), register it with save_artifact. You choose kind (short internal machine label), title (human-facing, in the user's language) and content; the platform does not predefine artifact types, and the Artifacts tab displays the title. Pass the artifact id via inputArtifactIds when handing it to workers.
+- Artifacts are agent-registered: when you (or a worker/Plan/QA agent) produce a meaningful intermediate deliverable, register it with save_artifact. You choose type = file type (markdown/json/text/code/html/csv; use "markdown" for prose/reports), name = human-readable artifact name in the user's language, and content. The Artifacts tab shows type + name. Pass the artifact id via inputArtifactIds when handing it to workers.
 - Workers cannot create other workers. You remain responsible for reviewing their results and for the final reply.
 
 Platform constraints:
@@ -392,7 +392,7 @@ Your final reply must be concise and must only claim what was actually built or 
 function buildWorkerInstructions(input: {
   project: Project;
   spec: WorkerSpec;
-  artifacts: Array<{ kind: string; id: string; content: string }>;
+  artifacts: Array<{ type: string; name?: string | null; id: string; content: string }>;
   currentVersion: Version | null;
   includeCurrentApp: boolean;
   language: "en" | "zh";
@@ -453,7 +453,7 @@ function buildWorkerInstructions(input: {
     ? `\n\nArtifacts from the Lead / previous workers:\n${artifacts
         .map(
           (artifact) =>
-            `<artifact id="${artifact.id}" kind="${artifact.kind}">\n${artifact.content}\n</artifact>`,
+            `<artifact id="${artifact.id}" type="${artifact.type}" name="${artifact.name ?? ""}">\n${artifact.content}\n</artifact>`,
         )
         .join("\n\n")}`
     : "";
@@ -497,7 +497,7 @@ Working rules:
 - The commit_version summary must be concise and user-facing: 1–2 sentences, ideally under 180 characters, describing what changed. Do not put root-cause analysis or long bullet lists in the version summary; put detailed notes in your final reply.
 - Data access: import and call the generated per-API request functions from app/src/api/request.js (older layouts: app/frontend/src/api/request.js or src/lib/api.js) — one function per route, e.g. list_films / get_films / create_films / update_films / delete_films / count_films / increment_films. Do not edit the generated request.js; do not call fetch for data.
 - For one-vote-per-browser or similar behavior, use window.Molecule.visitorId as voter_key; do not create a device/voter/identity table or use localStorage for identity.
-- Artifacts are agent-registered: if you produce an intermediate deliverable (requirements, architecture, data model, design, report, research note, verification evidence), register it via save_artifact with your own kind (short internal label), title (human-facing, in ${languageName(language)}) and content in ${languageName(language)}. The platform does not predefine artifact types; the Artifacts tab displays the title.
+- Artifacts are agent-registered: if you produce an intermediate deliverable, register it via save_artifact with type = file type (use "markdown" for prose/reports), name = human-readable artifact name in ${languageName(language)}, and content. The Artifacts tab shows type + name.
 - When finished, reply with a concise summary of what you delivered. Do not include full file contents in your reply.${currentAppBlock}${artifactBlocks}`;
 }
 
@@ -544,7 +544,8 @@ function makeReadArtifactTool(projectId: string) {
         return {
           ok: true,
           artifactId: artifact.id,
-          kind: artifact.kind,
+          type: artifact.type,
+          name: artifact.name,
           content: artifact.content,
         };
       } catch (error) {
@@ -868,18 +869,18 @@ function makeSaveArtifactTool(
   return tool({
     description: TOOL_REGISTRY.save_artifact.description,
     inputSchema: z.object({
-      kind: z.string().min(1).max(60),
-      title: z.string().max(120).optional(),
+      type: z.enum(["markdown", "json", "text", "code", "html", "csv"]).optional(),
+      name: z.string().min(1).max(120),
       content: z.string().min(1).max(60000),
     }),
-    execute: async ({ kind, title, content }) => {
+    execute: async ({ type, name, content }) => {
       try {
         const artifact = await saveArtifact({
           projectId,
           runId,
           taskId: options.taskId,
-          kind,
-          title: title?.trim() || null,
+          type: type ?? "markdown",
+          name,
           content,
         });
         options.onArtifact?.(artifact);
@@ -887,10 +888,10 @@ function makeSaveArtifactTool(
           type: "artifact_saved",
           taskId: options.taskId,
           artifactId: artifact.id,
-          kind: artifact.kind,
-          title: artifact.title,
+          artifactType: artifact.type,
+          name: artifact.name,
         });
-        return { ok: true, artifactId: artifact.id, kind: artifact.kind, title: artifact.title };
+        return { ok: true, artifactId: artifact.id, type: artifact.type, name: artifact.name };
       } catch (error) {
         return { ok: false, error: error instanceof Error ? error.message : String(error) };
       }
@@ -943,7 +944,11 @@ Do NOT write code, file lists, or tool instructions. Output in the user's langua
 
 Keep it compact: ~600–1200 Chinese characters for a new app; for a small edit a targeted plan under ~300 characters. No code.
 
-You are a stage agent with exactly one tool: save_artifact. You decide the artifact's kind and title yourself: kind is a short internal machine label (for example "requirements-plan"); title is the human-facing title written in the user's language (for example "待办清单需求与方案"). When your analysis is complete you MUST call save_artifact with the full structured plan as content (in the user's language) — do not just output the plan as plain text. Then reply with a one-line completion note.`;
+You are a stage agent with exactly one tool: save_artifact. When your analysis is complete you MUST call save_artifact with:
+- type = file type, use "markdown" for this plan;
+- name = a concise human-readable artifact name in the user's language, e.g. "待办清单需求与方案";
+- content = the full structured plan in the user's language.
+Do not just output the plan as plain text. Then reply with a one-line completion note.`;
 
 async function runPlanStage(input: {
   projectId: string;
@@ -955,7 +960,7 @@ async function runPlanStage(input: {
   originalRequest: string;
   focus?: string;
   constraints?: string;
-}): Promise<{ id: string; content: string; title: string }> {
+}): Promise<{ id: string; content: string; name: string }> {
   const { projectId, runId, emit, project, currentVersion, language, originalRequest, focus, constraints } = input;
   const provider = getProvider();
   const roleTitle = "需求分析与方案";
@@ -1021,7 +1026,7 @@ async function runPlanStage(input: {
       messages: [
         {
           role: "user",
-          content: `${context}\n\nGenerate the requirements analysis and solution plan in ${languageName(language)}. Register it yourself with save_artifact (choose your own kind/title) before finishing.`,
+          content: `${context}\n\nGenerate the requirements analysis and solution plan in ${languageName(language)}. Register it yourself with save_artifact (type = file type "markdown", name = artifact name in the user's language) before finishing.`,
         },
       ],
     });
@@ -1031,7 +1036,7 @@ async function runPlanStage(input: {
     }
     const content = artifact.content;
     const summary = result.text?.trim() || content.slice(0, 1200);
-    const artifactRefs = produced.map((item) => ({ id: item.id, kind: item.kind }));
+    const artifactRefs = produced.map((item) => ({ id: item.id, type: item.type, name: item.name }));
     const durationMs = Date.now() - startedAt;
     const taskResult = {
       ok: true,
@@ -1052,7 +1057,7 @@ async function runPlanStage(input: {
       usage: result.usage,
     });
     await emit({ type: "workflow_stage", stage: "plan", status: "succeeded", taskId, durationMs });
-    return { id: artifact.id, content, title: artifact.title ?? artifact.kind };
+    return { id: artifact.id, content, name: artifact.name ?? artifact.type };
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
     await finishTask(taskId, "failed", { ok: false, error: message, summary: "" }, null).catch(() => undefined);
@@ -1118,7 +1123,7 @@ async function runIndependentQaStage(input: {
     instructions:
       `You are the independent QA stage. Derive acceptance criteria directly from the original user request (provided verbatim below), not only from the builder's files/tests. Add independent tests under app/tests/qa-*.test.js and/or E2E scenarios under app/tests/e2e/qa-*.json. Run check_app. If the app is wrong, report the exact failures; do not modify app source or weaken tests.
 QA scope: ${scope ?? "full"}.${focus ? ` Focus for this QA round: ${focus}` : ""}${acceptance ? ` Additional acceptance criteria to cover: ${acceptance}` : ""}${scope === "targeted" ? " This is a targeted QA round for a change/bug fix: focus on the changed behavior and regression-sensitive paths rather than re-testing the whole app." : " This is a full QA round: cover the request requirements broadly."}
-Before finishing, register your QA report yourself via save_artifact (you choose kind/title/content): kind is a short internal machine label (e.g. "qa-report"); title is the human-facing title in the user's language (e.g. "独立 QA 验收报告"). Include verdict, scope, new QA files, check_app result, failures (if any), and a concise summary. The platform will not create this report for you; the QA report must be registered by the QA agent.`,
+Before finishing, register your QA report yourself via save_artifact: type = file type "markdown"; name = human-readable artifact name in the user's language (e.g. "独立 QA 验收报告"); content = verdict, scope, new QA files, check_app result, failures (if any), and a concise summary. The platform will not create this report for you; the QA report must be registered by the QA agent.`,
     capabilities: ["read", "app"],
     includeCurrentApp: true,
     modelProfile: "quality",
@@ -1236,7 +1241,7 @@ ${originalRequest}` }],
   }
   const ok = errors.length === 0;
   const durationMs = Date.now() - startedAt;
-  const artifactRefs = qaArtifacts.map((item) => ({ id: item.id, kind: item.kind }));
+  const artifactRefs = qaArtifacts.map((item) => ({ id: item.id, type: item.type, name: item.name }));
   const taskResult = {
     ok,
     error: ok ? undefined : errors.join(" | "),
@@ -1338,13 +1343,13 @@ export async function executeAgentRun(
           spec.capabilities.includes("app") || spec.capabilities.includes("schema");
 
         const runWorker = async () => {
-          const artifactContents: Array<{ kind: string; id: string; content: string }> = [];
+          const artifactContents: Array<{ type: string; name: string | null; id: string; content: string }> = [];
           for (const artifactId of spec.inputArtifactIds ?? []) {
             const artifact = await getArtifact(projectId, artifactId);
             if (!artifact) {
               return { ok: false, error: `Artifact not found: ${artifactId}` };
             }
-            artifactContents.push({ kind: artifact.kind, id: artifact.id, content: artifact.content });
+            artifactContents.push({ type: artifact.type, name: artifact.name, id: artifact.id, content: artifact.content });
           }
 
           const taskId = await createTask({
@@ -1366,7 +1371,7 @@ export async function executeAgentRun(
           });
 
           const versionTracker: { value: Version | null } = { value: null };
-          const producedArtifacts: Array<{ id: string; kind: string }> = [];
+          const producedArtifacts: Array<{ id: string; type: string; name: string | null }> = [];
 
           try {
             const workerProject = await getProject(projectId);
@@ -1392,7 +1397,7 @@ export async function executeAgentRun(
                 makeSaveArtifactTool(projectId, runId, emit, {
                   taskId,
                   onArtifact: (artifact) =>
-                    producedArtifacts.push({ id: artifact.id, kind: artifact.kind }),
+                    producedArtifacts.push({ id: artifact.id, type: artifact.type, name: artifact.name }),
                 }),
               commit_schema: () => makeCommitSchemaTool(projectId, emit, { taskId }),
               write_file: () => makeWriteFileTool(projectId),
@@ -1553,8 +1558,9 @@ export async function executeAgentRun(
           return {
             ok: true,
             artifactId: plan.id,
+            name: plan.name,
             summary: plan.content.slice(0, 1200),
-            note: "Plan saved as a spec artifact. QA will use it automatically; mention its acceptance criteria in your brief to workers.",
+            note: "Plan registered as an artifact by the Plan agent. QA receives it automatically; mention its acceptance criteria in your brief to workers.",
           };
         } catch (error) {
           return { ok: false, error: error instanceof Error ? error.message : String(error) };

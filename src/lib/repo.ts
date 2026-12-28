@@ -151,14 +151,19 @@ function mapEvent(row: Record<string, unknown>): AgentEvent {
   };
 }
 
+const ARTIFACT_FILE_TYPES = new Set(["markdown", "json", "text", "code", "html", "csv"]);
+
 function mapArtifact(row: Record<string, unknown>): Artifact {
+  const rawType = String(row.type ?? row.kind ?? "markdown");
+  const type = ARTIFACT_FILE_TYPES.has(rawType) ? rawType : "markdown";
+  const name = row.name == null ? (row.title == null ? null : String(row.title)) : String(row.name);
   return {
     id: String(row.id),
     projectId: String(row.projectId),
     runId: row.runId == null ? null : String(row.runId),
     taskId: row.taskId == null ? null : String(row.taskId),
-    kind: String(row.kind),
-    title: row.title == null ? null : String(row.title),
+    type,
+    name,
     content: String(row.content),
     createdAt: toIso(row.createdAt),
   };
@@ -325,7 +330,7 @@ export async function getProjectWorkflow(
     ),
     dbQuery<Record<string, unknown>>(
       `select id, project_id as "projectId", run_id as "runId", task_id as "taskId",
-              kind, title, content, created_at as "createdAt"
+              kind, type, name, title, content, created_at as "createdAt"
        from artifacts
        where run_id = any($1::text[])
        order by created_at asc`,
@@ -530,24 +535,26 @@ export async function saveArtifact(input: {
   projectId: string;
   runId: string;
   taskId?: string;
-  kind: string;
-  title?: string | null;
+  type: string;
+  name: string;
   content: string;
 }): Promise<Artifact> {
   const id = `art_${randomUUID()}`;
   const taskId = input.taskId ?? null;
-  const title = input.title?.trim() || null;
+  const name = input.name.trim();
+  const type = ARTIFACT_FILE_TYPES.has(input.type) ? input.type : "markdown";
+  // `kind`/`title` stay in the DB for backwards compatibility.
   await dbQuery(
-    `insert into artifacts (id, project_id, run_id, task_id, kind, title, content) values ($1, $2, $3, $4, $5, $6, $7)`,
-    [id, input.projectId, input.runId, taskId, input.kind, title, input.content],
+    `insert into artifacts (id, project_id, run_id, task_id, kind, type, name, title, content) values ($1, $2, $3, $4, $5, $6, $7, $8, $9)`,
+    [id, input.projectId, input.runId, taskId, type, type, name, name, input.content],
   );
   return {
     id,
     projectId: input.projectId,
     runId: input.runId,
     taskId,
-    kind: input.kind,
-    title,
+    type,
+    name,
     content: input.content,
     createdAt: new Date().toISOString(),
   };
@@ -559,7 +566,7 @@ export async function getArtifact(
 ): Promise<Artifact | null> {
   const rows = await dbQuery<Record<string, unknown>>(
     `select id, project_id as "projectId", run_id as "runId", task_id as "taskId",
-            kind, title, content, created_at as "createdAt"
+            kind, type, name, title, content, created_at as "createdAt"
      from artifacts where project_id = $1 and id = $2`,
     [projectId, artifactId],
   );

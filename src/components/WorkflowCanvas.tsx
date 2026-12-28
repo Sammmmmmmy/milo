@@ -1082,7 +1082,7 @@ export default function WorkflowCanvas({ projectId }: { projectId: string }) {
                         title={artifact.content.slice(0, 300)}
                         className="rounded-md bg-indigo-50 px-1.5 py-0.5 text-[9px] font-semibold text-indigo-700 ring-1 ring-indigo-100"
                       >
-                        {artifact.title || artifactHeading(artifact.content) || t("Artifact")}
+                        {artifact.name || artifactHeading(artifact.content) || t("Artifact")}
                       </span>
                     ))}
                   </div>
