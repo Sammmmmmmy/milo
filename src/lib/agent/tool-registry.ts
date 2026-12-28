@@ -90,8 +90,9 @@ export const TOOL_REGISTRY: Record<ToolName, ToolMeta> = {
   },
   save_artifact: {
     capability: "artifact",
-    label: "Save artifact",
-    description: "save a deliverable artifact (requirements, design, analysis) for the Lead and other workers",
+    label: "Register artifact",
+    description:
+      "register an intermediate artifact you produced (plan, requirements, report, research note, verification evidence, etc.). The agent chooses its own kind, title and content; registered artifacts appear in the platform's Artifacts tab and can be passed to workers via inputArtifactIds.",
   },
   commit_schema: {
     capability: "schema",
@@ -136,13 +137,13 @@ export const TOOL_REGISTRY: Record<ToolName, ToolMeta> = {
     capability: null,
     label: "Plan stage",
     description:
-      "run the independent requirements-analysis/solution-design stage; returns a spec artifact for the request (optional, chosen by the Lead for new apps or ambiguous/substantial changes)",
+      "run the independent requirements-analysis/solution-design stage; the Plan agent registers its own artifact (kind/title chosen by it) and returns it (optional, chosen by the Lead for new apps or ambiguous/substantial changes)",
   },
   qa_stage: {
     capability: null,
     label: "QA stage",
     description:
-      "run the independent QA stage (DeepSeek quality, restricted tools): adds app/tests/qa-*.test.js and e2e/qa-*.json, runs check_app, returns pass/fail findings and auto-commits QA tests on pass; may be targeted (bug fix) or full (new app)",
+      "run the independent QA stage (DeepSeek quality, restricted tools): adds app/tests/qa-*.test.js and e2e/qa-*.json, registers its own QA report artifact, runs check_app, returns pass/fail findings and auto-commits QA tests on pass; may be targeted (bug fix) or full (new app)",
   },
   spawn_worker: {
     capability: null,

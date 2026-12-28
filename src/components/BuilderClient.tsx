@@ -9,6 +9,7 @@ import MarkdownLite from "./MarkdownLite";
 import { useLanguage } from "./LanguageProvider";
 import RunExecution, { type UiEvent, type UiTask } from "./RunExecution";
 import WorkflowCanvas from "./WorkflowCanvas";
+import ArtifactsPanel from "./ArtifactsPanel";
 import { formatDateTime } from "@/lib/i18n";
 import { toolLabelKey } from "@/lib/tool-labels";
 import type {
@@ -22,7 +23,7 @@ import type {
   Version,
 } from "@/lib/types";
 
-type Tab = "preview" | "code" | "data" | "versions" | "workflow";
+type Tab = "preview" | "code" | "data" | "versions" | "workflow" | "artifacts";
 
 function asString(value: unknown): string {
   return typeof value === "string" ? value : "";
@@ -878,6 +879,7 @@ export default function BuilderClient({
                 ["data", t("Data")],
                 ["versions", versions.length ? `${t("Versions")} · ${versions.length}` : t("Versions")],
                 ["workflow", t("Workflow")],
+                ["artifacts", t("Artifacts")],
               ] as Array<[Tab, string]>
             ).map(([key, label]) => (
               <button
@@ -894,7 +896,7 @@ export default function BuilderClient({
               </button>
             ))}
             <div className="ml-auto flex items-center gap-2">
-              {selectedVersion && tab !== "workflow" ? (
+              {selectedVersion && tab !== "workflow" && tab !== "artifacts" ? (
                 <span className="hidden text-[11px] text-slate-400 sm:inline">
                   {t("viewing v{n}", { n: selectedVersion.number })}
                   {selectedVersion.id !== project.currentVersionId ? ` ${t("(not current)")}` : ""}
@@ -950,6 +952,8 @@ export default function BuilderClient({
           ) : null}
 
           {tab === "workflow" ? <WorkflowCanvas projectId={projectId} /> : null}
+
+          {tab === "artifacts" ? <ArtifactsPanel projectId={projectId} /> : null}
 
           {tab === "code" ? (
             selectedVersion ? (

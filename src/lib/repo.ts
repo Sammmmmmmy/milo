@@ -158,6 +158,7 @@ function mapArtifact(row: Record<string, unknown>): Artifact {
     runId: row.runId == null ? null : String(row.runId),
     taskId: row.taskId == null ? null : String(row.taskId),
     kind: String(row.kind),
+    title: row.title == null ? null : String(row.title),
     content: String(row.content),
     createdAt: toIso(row.createdAt),
   };
@@ -324,7 +325,7 @@ export async function getProjectWorkflow(
     ),
     dbQuery<Record<string, unknown>>(
       `select id, project_id as "projectId", run_id as "runId", task_id as "taskId",
-              kind, content, created_at as "createdAt"
+              kind, title, content, created_at as "createdAt"
        from artifacts
        where run_id = any($1::text[])
        order by created_at asc`,
@@ -530,13 +531,15 @@ export async function saveArtifact(input: {
   runId: string;
   taskId?: string;
   kind: string;
+  title?: string | null;
   content: string;
 }): Promise<Artifact> {
   const id = `art_${randomUUID()}`;
   const taskId = input.taskId ?? null;
+  const title = input.title?.trim() || null;
   await dbQuery(
-    `insert into artifacts (id, project_id, run_id, task_id, kind, content) values ($1, $2, $3, $4, $5, $6)`,
-    [id, input.projectId, input.runId, taskId, input.kind, input.content],
+    `insert into artifacts (id, project_id, run_id, task_id, kind, title, content) values ($1, $2, $3, $4, $5, $6, $7)`,
+    [id, input.projectId, input.runId, taskId, input.kind, title, input.content],
   );
   return {
     id,
@@ -544,6 +547,7 @@ export async function saveArtifact(input: {
     runId: input.runId,
     taskId,
     kind: input.kind,
+    title,
     content: input.content,
     createdAt: new Date().toISOString(),
   };
@@ -555,7 +559,7 @@ export async function getArtifact(
 ): Promise<Artifact | null> {
   const rows = await dbQuery<Record<string, unknown>>(
     `select id, project_id as "projectId", run_id as "runId", task_id as "taskId",
-            kind, content, created_at as "createdAt"
+            kind, title, content, created_at as "createdAt"
      from artifacts where project_id = $1 and id = $2`,
     [projectId, artifactId],
   );

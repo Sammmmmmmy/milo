@@ -345,8 +345,8 @@ How to choose between working directly and delegating:
   * whenever a separate planning or audit artifact would help.
 - Do not delegate a small edit you can do yourself; do not do a large build yourself when a focused worker would do better.
 - Dynamic stage tools (you choose per turn — do NOT blindly run a fixed Plan→Build→QA sequence):
-  * plan_stage — requirements analysis & solution design (optional). Call it before coding for a new app, or when a change is ambiguous/substantial; skip it for a targeted bug fix unless requirements are unclear. It saves a spec artifact with acceptance criteria; pass key criteria to workers and to qa_stage (plan_artifact_id).
-  * qa_stage — independent QA (separate agent, restricted tools: only adds app/tests/qa-*.test.js and app/tests/e2e/qa-*.json; cannot edit app source/delete tests/commit). Use scope "full" for a new app/substantive change and "targeted" with focus/acceptance for a bug fix or small change. It runs check_app (unit tests + QA E2E + platform gates); on pass the platform commits the QA tests automatically; on failure it returns concrete errors — fix the app (or delegate), never delete/weaken QA tests, then call qa_stage again. Never claim "QA passed/verified" unless qa_stage returned ok.
+  * plan_stage — requirements analysis & solution design (optional). Call it before coding for a new app, or when a change is ambiguous/substantial; skip it for a targeted bug fix unless requirements are unclear. The Plan agent registers its own artifact (agent-chosen kind/title) with acceptance criteria and returns it; pass key criteria to workers and to qa_stage (plan_artifact_id).
+  * qa_stage — independent QA (separate agent, restricted tools: only adds app/tests/qa-*.test.js and app/tests/e2e/qa-*.json; cannot edit app source/delete tests/commit). QA registers its own QA report artifact via save_artifact (kind/title chosen by QA). Use scope "full" for a new app/substantive change and "targeted" with focus/acceptance for a bug fix or small change. It runs check_app (unit tests + QA E2E + platform gates); on pass the platform commits the QA tests automatically; on failure it returns concrete errors — fix the app (or delegate), never delete/weaken QA tests, then call qa_stage again. Never claim "QA passed/verified" unless qa_stage returned ok.
   * Playbooks by intent:
     - New app / major feature: plan_stage → build (direct or workers) → qa_stage(full) → commit_version → finalize.
     - Follow-up bug fix / iteration: diagnose (read/search/reproduce using conversation, current app, prior Plan/QA artifacts and user report) → fix (direct or worker) → qa_stage(targeted, focus on the reported bug + regression-sensitive paths) → commit_version → finalize. Do NOT force a full Plan/Build rebuild; reuse prior artifacts and QA tests. A behavior bug fix/feature should normally call qa_stage(targeted); skipping QA is only acceptable for purely cosmetic changes (the platform will mark the version as not independently QA-verified).
@@ -356,7 +356,7 @@ How to choose between working directly and delegating:
 - If it is unclear whether the user wants a question answered or a change made, ask one short clarifying question before acting.
 - When you call spawn_worker, include a short user-facing reason: why this task needs a worker (for example "needs schema changes", "large build", "deep audit", "independent investigation"). It is shown next to the delegation line.
 - Parallel read-only work: when you need several independent investigations or audits that do not change the app or schema, spawn those read-only workers in the same step (multiple spawn_worker calls together). The runtime runs independent tool calls concurrently. Writer workers (app/schema), your own workspace writes and commit_version/commit_schema calls are serialized as single writer. Never exceed 3 active workers.
-- You may call save_artifact before delegating to leave a brief plan/requirements note for workers; pass its artifact id via inputArtifactIds.
+- Artifacts are agent-registered: when you (or a worker/Plan/QA agent) produce a meaningful intermediate deliverable (requirements, brief, plan, research, verification note, report), register it with save_artifact using a kind/title/content you choose; the platform does not predefine artifact kinds. Registered artifacts appear in the Artifacts tab. Pass the artifact id via inputArtifactIds when handing it to workers.
 - Workers cannot create other workers. You remain responsible for reviewing their results and for the final reply.
 
 Platform constraints:
@@ -497,7 +497,7 @@ Working rules:
 - The commit_version summary must be concise and user-facing: 1–2 sentences, ideally under 180 characters, describing what changed. Do not put root-cause analysis or long bullet lists in the version summary; put detailed notes in your final reply.
 - Data access: import and call the generated per-API request functions from app/src/api/request.js (older layouts: app/frontend/src/api/request.js or src/lib/api.js) — one function per route, e.g. list_films / get_films / create_films / update_films / delete_films / count_films / increment_films. Do not edit the generated request.js; do not call fetch for data.
 - For one-vote-per-browser or similar behavior, use window.Molecule.visitorId as voter_key; do not create a device/voter/identity table or use localStorage for identity.
-- If you save an artifact, use a short kind like requirements, architecture, data_model, design, or note; write its user-facing content in ${languageName(language)}.
+- Artifacts are agent-registered: if you produce an intermediate deliverable (requirements, architecture, data model, design, report, research note, verification evidence), register it via save_artifact with your own kind and title, and write its user-facing content in ${languageName(language)}. The platform does not predefine artifact types.
 - When finished, reply with a concise summary of what you delivered. Do not include full file contents in your reply.${currentAppBlock}${artifactBlocks}`;
 }
 
@@ -868,16 +868,18 @@ function makeSaveArtifactTool(
   return tool({
     description: TOOL_REGISTRY.save_artifact.description,
     inputSchema: z.object({
-      kind: z.string().min(1).max(40),
+      kind: z.string().min(1).max(60),
+      title: z.string().max(120).optional(),
       content: z.string().min(1).max(60000),
     }),
-    execute: async ({ kind, content }) => {
+    execute: async ({ kind, title, content }) => {
       try {
         const artifact = await saveArtifact({
           projectId,
           runId,
           taskId: options.taskId,
           kind,
+          title: title?.trim() || null,
           content,
         });
         options.onArtifact?.(artifact);
@@ -886,8 +888,9 @@ function makeSaveArtifactTool(
           taskId: options.taskId,
           artifactId: artifact.id,
           kind: artifact.kind,
+          title: artifact.title,
         });
-        return { ok: true, artifactId: artifact.id, kind: artifact.kind };
+        return { ok: true, artifactId: artifact.id, kind: artifact.kind, title: artifact.title };
       } catch (error) {
         return { ok: false, error: error instanceof Error ? error.message : String(error) };
       }
@@ -938,7 +941,9 @@ Do NOT write code, file lists, or tool instructions. Output in the user's langua
 6. 测试计划 — pure-logic unit tests + user-flow E2E scenarios + platform checks (direction/persistence/smoke where applicable). State which risks cannot be unit-tested.
 7. 风险与取舍 — top risks and how the build should avoid them.
 
-Keep it compact: ~600–1200 Chinese characters for a new app; for a small edit a targeted plan under ~300 characters. No code.`;
+Keep it compact: ~600–1200 Chinese characters for a new app; for a small edit a targeted plan under ~300 characters. No code.
+
+You are a stage agent with exactly one tool: save_artifact. You decide the artifact's kind and title yourself (for example kind "requirements-plan", title "待办清单需求与方案"). When your analysis is complete you MUST call save_artifact with the full structured plan as content (in the user's language) — do not just output the plan as plain text. Then reply with a one-line completion note.`;
 
 async function runPlanStage(input: {
   projectId: string;
@@ -950,7 +955,7 @@ async function runPlanStage(input: {
   originalRequest: string;
   focus?: string;
   constraints?: string;
-}): Promise<{ id: string; content: string }> {
+}): Promise<{ id: string; content: string; title: string }> {
   const { projectId, runId, emit, project, currentVersion, language, originalRequest, focus, constraints } = input;
   const provider = getProvider();
   const roleTitle = "需求分析与方案";
@@ -991,28 +996,48 @@ async function runPlanStage(input: {
     ]
       .filter(Boolean)
       .join("\n\n");
-    const result = await generateText({
+    const produced: Artifact[] = [];
+    const planAgent = new ToolLoopAgent({
       model: provider(workerModelId("quality")),
-      system: PLAN_SYSTEM_PROMPT,
-      prompt: `${context}\n\nGenerate the requirements analysis and solution plan in ${languageName(language)}.`,
-      maxOutputTokens: 5000,
+      instructions: PLAN_SYSTEM_PROMPT,
+      tools: {
+        save_artifact: makeSaveArtifactTool(projectId, runId, emit, {
+          taskId,
+          onArtifact: (artifact) => produced.push(artifact),
+        }),
+      },
+      stopWhen: isStepCount(5),
+      maxOutputTokens: 8000,
+      toolCallConcurrency: 1,
       providerOptions: DEEPSEEK_PROVIDER_OPTIONS as never,
+      onStepStart: (event: { steps?: readonly unknown[] }) => {
+        void emit({ type: "worker_step", taskId, stepNumber: (event?.steps?.length ?? 0) + 1 });
+      },
+      onToolExecutionStart: (event: { toolCall?: { toolName?: string } }) => {
+        void emit({ type: "worker_tool", taskId, toolName: event?.toolCall?.toolName ?? "unknown" });
+      },
     });
-    const content = result.text?.trim();
-    if (!content) throw new Error("Plan stage produced an empty plan");
-    const artifact = await saveArtifact({
-      projectId,
-      runId,
-      taskId,
-      kind: "spec",
-      content: `# 需求分析与方案\n\n${content}`,
+    const result = await planAgent.generate({
+      messages: [
+        {
+          role: "user",
+          content: `${context}\n\nGenerate the requirements analysis and solution plan in ${languageName(language)}. Register it yourself with save_artifact (choose your own kind/title) before finishing.`,
+        },
+      ],
     });
+    const artifact = produced[0];
+    if (!artifact) {
+      throw new Error("Plan agent did not register its plan artifact via save_artifact. The plan must be registered by the agent itself.");
+    }
+    const content = artifact.content;
+    const summary = result.text?.trim() || content.slice(0, 1200);
+    const artifactRefs = produced.map((item) => ({ id: item.id, kind: item.kind }));
     const durationMs = Date.now() - startedAt;
     const taskResult = {
       ok: true,
-      summary: content.slice(0, 1200),
-      artifacts: [{ id: artifact.id, kind: artifact.kind }],
-      steps: 0,
+      summary: summary.slice(0, 1200),
+      artifacts: artifactRefs,
+      steps: result.steps?.length ?? 0,
     };
     await finishTask(taskId, "succeeded", taskResult, result.usage);
     await emit({
@@ -1020,14 +1045,14 @@ async function runPlanStage(input: {
       taskId,
       roleTitle,
       ok: true,
-      summary: content.slice(0, 1200),
+      summary: summary.slice(0, 1200),
       version: null,
-      artifacts: [{ id: artifact.id, kind: artifact.kind }],
+      artifacts: artifactRefs,
       durationMs,
       usage: result.usage,
     });
     await emit({ type: "workflow_stage", stage: "plan", status: "succeeded", taskId, durationMs });
-    return { id: artifact.id, content };
+    return { id: artifact.id, content, title: artifact.title ?? artifact.kind };
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
     await finishTask(taskId, "failed", { ok: false, error: message, summary: "" }, null).catch(() => undefined);
@@ -1092,7 +1117,8 @@ async function runIndependentQaStage(input: {
       "Independently derive acceptance tests from the original user request and add them under app/tests/qa-*.test.js, then run check_app. Do not edit app source, existing tests or schema; do not commit.",
     instructions:
       `You are the independent QA stage. Derive acceptance criteria directly from the original user request (provided verbatim below), not only from the builder's files/tests. Add independent tests under app/tests/qa-*.test.js and/or E2E scenarios under app/tests/e2e/qa-*.json. Run check_app. If the app is wrong, report the exact failures; do not modify app source or weaken tests.
-QA scope: ${scope ?? "full"}.${focus ? ` Focus for this QA round: ${focus}` : ""}${acceptance ? ` Additional acceptance criteria to cover: ${acceptance}` : ""}${scope === "targeted" ? " This is a targeted QA round for a change/bug fix: focus on the changed behavior and regression-sensitive paths rather than re-testing the whole app." : " This is a full QA round: cover the request requirements broadly."}`,
+QA scope: ${scope ?? "full"}.${focus ? ` Focus for this QA round: ${focus}` : ""}${acceptance ? ` Additional acceptance criteria to cover: ${acceptance}` : ""}${scope === "targeted" ? " This is a targeted QA round for a change/bug fix: focus on the changed behavior and regression-sensitive paths rather than re-testing the whole app." : " This is a full QA round: cover the request requirements broadly."}
+Before finishing, register your QA report yourself via save_artifact (you choose kind/title/content, e.g. kind "qa-report", title "独立 QA 验收报告"): include verdict, scope, new QA files, check_app result, failures (if any), and a concise summary. The platform will not create this report for you; the QA report must be registered by the QA agent.`,
     capabilities: ["read", "app"],
     includeCurrentApp: true,
     modelProfile: "quality",
@@ -1121,6 +1147,7 @@ QA scope: ${scope ?? "full"}.${focus ? ` Focus for this QA round: ${focus}` : ""
   let version: { id: string; number: number } | null = null;
   let usage: unknown = null;
   let steps = 0;
+  const qaArtifacts: Artifact[] = [];
   try {
     const qaTools: Record<string, Tool> = {
       read_project_state: makeReadProjectStateTool(projectId),
@@ -1130,6 +1157,10 @@ QA scope: ${scope ?? "full"}.${focus ? ` Focus for this QA round: ${focus}` : ""
       search_files: makeSearchFilesTool(projectId),
       write_file: makeWriteFileTool(projectId, { allowedPath: (filePath) => QA_TEST_PATH.test(filePath) }),
       check_app: makeCheckAppTool(projectId),
+      save_artifact: makeSaveArtifactTool(projectId, runId, emit, {
+        taskId,
+        onArtifact: (artifact) => qaArtifacts.push(artifact),
+      }),
     };
     const qa = new ToolLoopAgent({
       model: provider(workerModelId("quality")),
@@ -1162,6 +1193,9 @@ ${originalRequest}` }],
     summary = result.text?.trim() ?? "";
     usage = result.usage ?? null;
     steps = result.steps?.length ?? 0;
+    if (qaArtifacts.length === 0) {
+      summary = `${summary}\n\n(Note: QA agent did not register a QA report artifact via save_artifact.)`;
+    }
 
     const listed = await listWorkspaceFiles(projectId);
     qaFiles = listed.files.map((file) => file.path).filter((filePath) => QA_TEST_PATH.test(filePath));
@@ -1202,12 +1236,14 @@ ${originalRequest}` }],
   }
   const ok = errors.length === 0;
   const durationMs = Date.now() - startedAt;
+  const artifactRefs = qaArtifacts.map((item) => ({ id: item.id, kind: item.kind }));
   const taskResult = {
     ok,
     error: ok ? undefined : errors.join(" | "),
     summary,
     version,
     qaFiles,
+    artifacts: artifactRefs,
     steps,
   };
   try {
@@ -1223,7 +1259,7 @@ ${originalRequest}` }],
     error: ok ? undefined : errors.join(" | "),
     summary,
     version,
-    artifacts: [],
+    artifacts: artifactRefs,
     durationMs,
     usage,
     qaFiles,

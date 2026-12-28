@@ -115,9 +115,11 @@ async function createPlatformSchema(client: PoolClient): Promise<void> {
         run_id text,
         task_id text,
         kind text NOT NULL,
+        title text,
         content text NOT NULL,
         created_at timestamptz NOT NULL DEFAULT now()
       );
+      ALTER TABLE artifacts ADD COLUMN IF NOT EXISTS title text;
 
       CREATE TABLE IF NOT EXISTS app_schema_migrations (
         id bigserial PRIMARY KEY,
