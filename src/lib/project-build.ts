@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { validateSourceCode } from "./app-validation";
 import { checkGameDirections } from "./game-direction-check";
+import { checkE2eScenarios } from "./e2e-scenarios";
 import { check2048Persistence } from "./persistence-acceptance";
 import { isProjectTestFile, runProjectTests } from "./project-tests";
 import { smokeTestApp } from "./runtime-smoke";
@@ -401,6 +402,13 @@ export async function validateAndBuildProject(
     if (options?.schema) {
       const persistenceErrors = await check2048Persistence(html, options.schema, Object.values(relFiles).join("\n"));
       if (persistenceErrors.length) return { ok: false, errors: persistenceErrors };
+    }
+
+    // 2c) QA E2E scenarios (generic JSON steps under tests/e2e/qa-*.json):
+    // executed against the built app with the mock SDK and simulated refresh.
+    if (options?.schema) {
+      const scenarioErrors = await checkE2eScenarios(html, options.schema, relFiles);
+      if (scenarioErrors.length) return { ok: false, errors: scenarioErrors };
     }
 
     // 3) Runtime smoke test: mount in a headless DOM with a mock SDK and exercise

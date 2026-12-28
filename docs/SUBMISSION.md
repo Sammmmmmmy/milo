@@ -248,6 +248,37 @@ generated-project/
 - **完整 Playwright E2E + CI 回归尚未实现**；但已有 2048 真实浏览器 E2E 回归脚本 `pnpm test:e2e`（Puppeteer + 真实 API/DB）：快速连按 60 次 → 刷新 → 断言最高分不回退、DB 仅 1 行；实测 PASS（初始 780 → 刷新 780 → 1 行 780）。
 - 现有验证顺序：生成单测 → 固定棋盘方向验收 → 模拟延迟/刷新的持久化验收 → jsdom 冒烟 → 浏览器 E2E（2048）/手工验证（待办/回滚）。下一步：独立 QA Agent + 把待办/回滚/发布页固化进 Playwright CI。
 
+### 3.3.2 独立 QA Agent（自动编排，适用于任意应用，2048 只是一个 case）
+
+**定位**：QA 是独立 Agent + 平台自动阶段，不是 Lead 可选动作，也不是 builder 自测。
+
+**自动流程**
+1. 本 run 只要产生/更新了版本（Lead 直接改 / builder 提交都算），平台自动进入 QA Stage；
+2. QA 拿到**原始用户请求原文** + 当前项目（不依赖 builder 摘要），用独立上下文/角色/工具（DeepSeek quality）；
+3. QA 只能：读项目/工作区；写 `app/tests/qa-*.test.js`（纯逻辑单测）与 `app/tests/e2e/qa-*.json`（通用 E2E 场景）；跑 `check_app`；**不能改业务源码、schema、删/弱化测试、提交**（工具级限制，非仅 prompt）；
+4. `check_app` 对 QA 产物执行：单测（builder + QA）+ E2E 场景（jsdom + mock SDK）+ 专项验收（2048 方向/持久化）+ 运行时冒烟；
+5. 通过 → 平台自动 `commit_version` 提交 QA 测试/场景（版本 +1），最终回复追加 QA 结果；失败 → QA 发现回给 Lead 修复（不得删除/弱化 QA 测试）→ 再跑一轮 QA；仍失败则 run 失败，不假装通过。
+6. 时间线/Workflow：QA 是独立 worker 节点（独立 task、worker_started/finished），与 builder 分开呈现。
+
+**E2E 场景（通用，不限 2048）**
+- JSON DSL：`fill`（placeholder/label/aria/name/selector）、`click`（text/selector/nth）、`press`、`expectText`、`expectNoText`、`reload`、`wait`；`check_app` 用 jsdom + mock SDK 执行（含模拟刷新）；
+- 同一场景可用真实 Chrome + 真实 API/DB 回放（`scripts/qa-e2e-scenarios.mjs` / `pnpm test:qa-hidden`）；
+- 本地验证：待办应用改标题 → Lead 提交 v3 → 自动 QA 生成 `qa-title.test.js` + `qa-title.json`（+ `qa-todoLogic.test.js`）→ check_app 通过 → 自动提交 v4（19 文件）→ 真实浏览器回放 `qa-title.json` PASS；QA 报告列出从原始需求推导的验收标准。
+
+**隐藏回归集（为什么"不可见"）**
+- "不可见"= 对 Builder/QA Agent 不可见（不在 workspace/项目/prompt 中），**不是对用户/evaluator 保密**；存放在平台仓库 `qa/hidden/` 与平台门禁，用户/evaluator/CI 可见可审；
+- 目的：① 防针对可见测试过拟合（builder 能改自己的测试，不能作为唯一 oracle）；② 打破"自证正确/错误相关性"（AAS/BOBA 等研究）；③ 复现 evaluator 反馈并做回归（防旧 bug 复发）；④ 保留一份独立于生成器的验收基线；与项目内可见 QA 测试互补，不替代用户验收；
+- 当前：`qa/hidden/todo-crud.json`（真实浏览器：添加→刷新→完成→删除→DB 0 行，本地 PASS）；2048 方向/持久化/单测/冒烟门禁在平台 `src/lib/` 中（不进项目），真实浏览器回归 `MILO_2048_PROJECT_ID=<id> pnpm test:e2e`；`qa/hidden/README.md` 说明如何运行和扩展；
+- 风险控制：隐藏用例必须与需求/验收标准可追溯，避免"隐藏陷阱"；每次 evaluator 反馈→新增/更新 spec；用户/评测方可以查看并运行。
+
+**与业界对照（调研要点）**
+- AAS（NeurIPS 2026 双 Agent）指出独立性分模型/上下文/激励三层；合成基准严重缺陷逃逸率 18.7%→5.1%，其中约 2/3 来自跨模型提供方独立；我们当前 QA 仍用 DeepSeek（同提供方），模型独立性未做，是明确差距；
+- 生成-验证差距（ACL 2026）：更强生成≠更强无执行验证；我们要求 QA 跑单测/E2E/专项验收而不是只靠 review；
+- CriticGPT/Momentic/Bugbot/CodeRabbit：独立 critic、clean-context 只允许反对、多轮/集成、证据核验；我们做了独立上下文+工具限制；未做多模型/多数投票与证据截图/录像；
+- Replit Agent 3/Lovable/Devin：浏览器自测、自动写测试、test loops/playbook/CI；我们对应做 QA E2E 场景 + 真实浏览器 runner + 隐藏回归，但尚无云端浏览器矩阵、回滚/发布 E2E 尚未全固化。
+
+**剩余差距**：跨模型/提供方 QA；QA E2E DSL 扩展（拖拽/画布/登录/路由/多步回滚）；真实浏览器 CI 矩阵；QA 质量度量（seeded defect 召回/误报/逃逸）；隐藏集扩展（回滚、发布页、投票、CRM）；QA 多轮/多数投票。
+
 ### 3.4 版本、发布与回滚
 
 - `commit_version` 创建不可变版本（真实源码 `files` + 构建产物 `html` + 自动生成的 `src/api/` 接口层；旧项目为 `server/` 契约）；它和 `check_app` 都跑运行时冒烟检验，失败不建版本；`check_app` 本身不建版本。
@@ -335,6 +366,10 @@ generated-project/
   - 持久化验收（模拟延迟 + 40 次快速方向键 + 刷新）：线上新 2048 v1（3 行）被准确拦截并给出“必须单行”错误；旧 2048 v4 与本地 2048 v1 通过；线上 v1 按提示修复为 v2 后通过并发布。最终实测快速连按 70 次最高分 780，刷新 780，`best_score` 仅 1 行，实际请求 `GET + PATCH` 同一 id；无运行时报错；代码树 `app/tests/gameLogic.test.js` 可见。
   - 真实浏览器 E2E 回归 `pnpm test:e2e`：Puppeteer + 真实 API/DB，实测 2048 初始 780 → 快速连按 → 刷新 780 → DB 仅 1 行 780，PASS。
   - 尚未覆盖：独立 QA Agent、待办 CRUD/回滚/发布页的浏览器 E2E/CI；单测为 builder 自写；持久化验收目前只覆盖 2048 最高分。
+- **独立 QA Agent / E2E / 隐藏回归**：
+  - 自动编排：本地待办改标题 run——Lead 提交 v3 → 自动 QA 阶段（独立 worker，DeepSeek quality）生成 3 个独立验收文件（`qa-title.test.js`、`qa-todoLogic.test.js`、`e2e/qa-title.json`）→ check_app（单测+E2E场景+冒烟）通过 → 平台自动提交 v4（19 文件）→ 最终回复附 QA 总结。
+  - E2E 场景：jsdom+mock 执行待办「添加→刷新→标记完成→删除」PASS；故意错误断言 FAIL；真实 Chrome + 真实 API/DB 回放 QA 的 `qa-title.json` PASS；隐藏 `qa/hidden/todo-crud.json` 真实浏览器流程 PASS（含 DB 0 行断言）。
+  - 说明：QA 仍用 DeepSeek；E2E 目前覆盖 jsdom 常见 DOM 流程 + 真实浏览器 runner；隐藏集当前为 todo + 平台 2048 门禁；回滚/发布页/跨模型 QA 尚未做。
 - **App API 实测**：本地/线上 `GET /api/apps/:id/api/<table>`、`/count`、`/:id`，`POST`、`PATCH`、`DELETE`、`POST /:id/increment` 全部通过；404/未知端点返回结构化错误；新 2048 最高分经 `list_best_score/create_best_score/update_best_score` 持久化（线上 64 刷新保留）；电影节通过 `list_films/create_films/update_films/delete_films` 读写；`src/api/request.js` 每个 API 一个扁平函数。
 - **版本/回滚**：旧项目 v1 ↔ v2 回滚正常；新项目版本、代码/接口层与 schema 随版本回退、数据不回滚；公开版本保持不变直到手动发布。
 - **兼容性**：旧根布局 React 项目（`src/` + `server/`）与 `app/frontend` 项目保持可构建、可提交；旧单文件项目仍可预览；旧版本 `files = null` 走虚拟视图；新项目走 `app/` + `app/src/api/`。

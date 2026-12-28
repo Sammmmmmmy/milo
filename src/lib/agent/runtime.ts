@@ -126,6 +126,7 @@ function readStepBudget(envName: string, fallback: number): number {
 
 const LEAD_STEP_BUDGET = readStepBudget("MILO_LEAD_MAX_STEPS", 30);
 const WORKER_STEP_BUDGET = readStepBudget("MILO_WORKER_MAX_STEPS", 40);
+const QA_STEP_BUDGET = readStepBudget("MILO_QA_MAX_STEPS", 20);
 
 function languageName(language: "en" | "zh"): string {
   return language === "zh" ? "Simplified Chinese" : "English";
@@ -343,6 +344,7 @@ How to choose between working directly and delegating:
   * multiple independent workstreams (for example visual redesign + localization, inspect + fix, plan + build); read-only investigations can run in parallel when spawned together;
   * whenever a separate planning or audit artifact would help.
 - Do not delegate a small edit you can do yourself; do not do a large build yourself when a focused worker would do better.
+- Independent QA is AUTOMATIC and orchestrated by the platform (applies to ANY app type — 2048 is only one case): after any version is committed in this run, a separate QA agent runs automatically with its own context and restricted tools. It derives acceptance tests from the original user request, may only add app/tests/qa-*.test.js and app/tests/e2e/qa-*.json, and runs check_app (which executes unit tests + E2E scenarios + platform gates); it cannot edit app source or commit. Do not spawn a QA worker yourself. If QA fails, the platform sends you its findings in a follow-up turn; fix the app (or delegate to a builder with the findings), keep the QA tests intact (never delete/weaken them), run check_app and commit_version; QA then re-runs automatically. If QA passes, the platform commits the QA tests and appends the QA result to your reply.
 - If it is unclear whether the user wants a question answered or a change made, ask one short clarifying question before acting.
 - When you call spawn_worker, include a short user-facing reason: why this task needs a worker (for example "needs schema changes", "large build", "deep audit", "independent investigation"). It is shown next to the delegation line.
 - Parallel read-only work: when you need several independent investigations or audits that do not change the app or schema, spawn those read-only workers in the same step (multiple spawn_worker calls together). The runtime runs independent tool calls concurrently. Writer workers (app/schema), your own workspace writes and commit_version/commit_schema calls are serialized as single writer. Never exceed 3 active workers.
@@ -356,7 +358,7 @@ Platform constraints:
       ? `An app already exists (current version v${currentVersion.number}, id ${currentVersion.id}). Treat the user's request as a change to this app unless they explicitly ask for a brand-new app. For a small local edit, use list_files/read_file → edit_file (preferred) or write_file → check_app → commit_version yourself; for a substantial change, spawn a builder with capabilities ["read","app"] (add "schema" if schema changes) and includeCurrentApp=true.${currentVersion.files && Object.keys(currentVersion.files).length ? "" : " This is a LEGACY single-HTML project: use read_current_app to read the old HTML, then rebuild it as a React project in the workspace before commit_version."}`
       : "No app exists yet. For most new apps, delegate to a builder worker with capabilities [\"read\",\"schema\",\"app\"]; only build a truly tiny app yourself via commit_schema → write_file/commit_version."
   }
-- Worker capabilities: read (project state + artifacts + committed app + workspace files), artifact (save PRD/notes), schema (additive schema changes), app (edit workspace, check_app, commit_version), data (read-only data query).
+- Worker capabilities: read (project state + artifacts + committed app + workspace files), artifact (save PRD/notes), schema (additive schema changes), app (edit workspace, check_app, commit_version), data (read-only data query). A worker with mode:"qa" is an independent QA tester: it may only add app/tests/qa-*.test.js and run check_app; it does not commit and must not edit app source.
 - Per-browser behavior (such as one vote per poll per browser) is supported through window.Molecule.visitorId; workers know how to use it. There is no login/account system, and workers must not invent users/teams/device tables.
 - Single writer: app/schema writes are serialized across you and writer workers; read-only workers (read / artifact / data) may run in parallel. Do not create parallel writer workers.
 - Use at most 3 active workers for a request; usually 1 is enough. Read-only investigations may run in parallel; writer workers stay serial. A planning/audit worker with ["read","artifact"] is optional for complex builds; pass its artifact IDs to the builder via inputArtifactIds.
@@ -386,8 +388,9 @@ function buildWorkerInstructions(input: {
   currentVersion: Version | null;
   includeCurrentApp: boolean;
   language: "en" | "zh";
+  originalRequest?: string;
 }): string {
-  const { project, spec, artifacts, currentVersion, includeCurrentApp, language } = input;
+  const { project, spec, artifacts, currentVersion, includeCurrentApp, language, originalRequest } = input;
   const schemaJson = JSON.stringify(project.schemaSnapshot, null, 2);
   let currentAppBlock = "";
   if (includeCurrentApp && currentVersion) {
@@ -407,6 +410,32 @@ function buildWorkerInstructions(input: {
       currentAppBlock = `\n\nCurrent app is a LEGACY single-file HTML version (v${currentVersion.number}, id ${currentVersion.id}). Rebuild it as a Vite + React multi-file project in the workspace; preserve all existing features unless the brief explicitly says otherwise:\n<current_app_html>\n${currentVersion.html}\n</current_app_html>`;
     }
   }
+  const qaBlock =
+    spec.mode === "qa"
+      ? `\n\nQA MODE — independent acceptance testing (overrides any instruction below to commit or edit app code):
+- You are an INDEPENDENT QA engineer for an app of ANY type (games, todo/CRUD, film lists, polls, CRM, dashboards, forms...). Derive your own acceptance tests from the original user request below and the current project; do NOT just trust or repeat the builder's tests. 2048 is only one possible case.
+- You may ONLY create new test files under app/tests/qa-*.test.js (legacy: tests/qa-*.test.js) using node:test + node:assert/strict. Do NOT edit/delete app source, schema, existing tests, or generated files; do NOT weaken or skip tests.
+- TWO kinds of independent acceptance artifacts are allowed:
+  1. Unit tests under app/tests/qa-*.test.js: import pure logic/helpers from the generated project (reducers, validators, filtering/sorting/formatting, game rules, scoring, invariants, edge cases). Only relative imports + node:test/node:assert; no React/DOM/network/fs/process.
+  2. E2E scenarios under app/tests/e2e/qa-*.json: generic UI-flow scenarios executed against the built app in jsdom with mock data; check_app runs them and they can also be replayed in a real browser by the platform. Use these for user-visible flows: add/delete/toggle/filter, forms, reload persistence, games, etc.
+  At least one unit test OR E2E scenario is required; write both when it makes sense.
+- E2E scenario JSON format: {"name":"...", "steps":[...]} where each step is one of:
+  * {"action":"fill","placeholder":"...","value":"..."} (also supports label / aria / name / selector)
+  * {"action":"click","text":"..."} (also selector / nth)
+  * {"action":"press","key":"ArrowRight"}
+  * {"action":"expectText","text":"..."} / {"action":"expectNoText","text":"..."}
+  * {"action":"reload"} (re-mounts with the same persisted mock data, simulating refresh)
+  * {"action":"wait","ms":300}
+  Steps run top-to-bottom; use real button/label/placeholder text from the generated UI. Example todo flow: fill label/placeholder -> click add -> expectText item -> click item/toggle -> reload -> expectText persisted item. Keep steps deterministic (no random data assertions beyond presence).
+- Do NOT edit app source or tests to make QA tests pass; only report failures. If a test fails because the app is wrong, report the exact assertion; if your own test is wrong, fix the QA test.
+- Run check_app. It runs all unit tests (builder's + yours), E2E scenarios, plus applicable platform acceptance/smoke gates. If something fails, report the exact failure clearly in your summary; do NOT hide it.
+- Do NOT call commit_version or commit_schema. This is an automatically orchestrated QA stage: the platform commits your QA tests automatically if they pass; if they fail, the Lead/fixer is asked to fix the app and you will be run again.
+- In your final reply: list the acceptance criteria you derived from the request, the QA unit tests and E2E scenario files you added, check_app result, and any unresolved risks/failures (including flows you could not cover).`
+      : "";
+  const originalRequestBlock = originalRequest
+    ? `\n\nOriginal user request (verbatim; use this as the source of truth for QA acceptance criteria):\n<original_user_request>\n${originalRequest}\n</original_user_request>`
+    : "";
+
   const artifactBlocks = artifacts.length
     ? `\n\nArtifacts from the Lead / previous workers:\n${artifacts
         .map(
@@ -426,6 +455,8 @@ Your objective: ${spec.objective}
 
 The Lead's instructions for you:
 ${spec.instructions}
+${originalRequestBlock}
+${qaBlock}
 
 ${PLATFORM_RULES}
 
@@ -660,9 +691,18 @@ function makeSearchFilesTool(projectId: string) {
   });
 }
 
-function makeWriteFileTool(projectId: string, options: { lock?: boolean } = {}) {
+function makeWriteFileTool(
+  projectId: string,
+  options: { lock?: boolean; allowedPath?: (path: string) => boolean } = {},
+) {
   const run = async ({ path, content }: { path: string; content: string }) => {
     try {
+      if (options.allowedPath && !options.allowedPath(path)) {
+        return {
+          ok: false as const,
+          error: "This test-only agent may only create QA test files under app/tests/qa-*.test.js (legacy: tests/qa-*.test.js).",
+        };
+      }
       return await writeWorkspaceFile(projectId, path, content);
     } catch (error) {
       return { ok: false as const, error: error instanceof Error ? error.message : String(error) };
@@ -860,6 +900,182 @@ function makeQueryAppDataTool(projectId: string) {
   });
 }
 
+const QA_TEST_PATH = /^(?:app\/)?tests\/(?:qa-[A-Za-z0-9._-]+\.test\.js|e2e\/qa-[A-Za-z0-9._-]+\.json)$/;
+
+type QaStageResult = {
+  ok: boolean;
+  errors: string[];
+  summary: string;
+  taskId: string;
+  qaFiles: string[];
+  version: { id: string; number: number } | null;
+};
+
+/**
+ * Independent QA stage. Runs as its own agent with its own context and a
+ * restricted toolset: read project/workspace, write ONLY app/tests/qa-*.test.js,
+ * and run check_app. It cannot edit app source, delete tests, touch schema, or
+ * commit. The platform commits QA tests when check_app passes; failures are fed
+ * back to the Lead for a fix round and QA runs again.
+ */
+async function runIndependentQaStage(input: {
+  projectId: string;
+  runId: string;
+  language: "en" | "zh";
+  originalRequest: string;
+  round: number;
+  emit: AgentEventEmitter;
+}): Promise<QaStageResult> {
+  const { projectId, runId, language, originalRequest, round, emit } = input;
+  const provider = getProvider();
+  const project = await getProject(projectId);
+  const currentVersion = await getCurrentVersion(projectId);
+  if (!project || !currentVersion) {
+    return { ok: false, errors: ["Project or current version not found for QA stage"], summary: "", taskId: "", qaFiles: [], version: null };
+  }
+  const spec: WorkerSpec = {
+    roleTitle: round > 1 ? `独立 QA 复验（第 ${round} 轮）` : "独立 QA 验收",
+    objective:
+      "Independently derive acceptance tests from the original user request and add them under app/tests/qa-*.test.js, then run check_app. Do not edit app source, existing tests or schema; do not commit.",
+    instructions:
+      "You are the independent QA stage. Derive acceptance criteria directly from the original user request (provided verbatim below), not only from the builder's files/tests. Add independent tests under app/tests/qa-*.test.js. Run check_app. If the app is wrong, report the exact failures; do not modify app source or weaken tests.",
+    capabilities: ["read", "app"],
+    includeCurrentApp: true,
+    modelProfile: "quality",
+    mode: "qa",
+  };
+  const taskId = await createTask({
+    runId,
+    projectId,
+    taskIndex: 90 + round,
+    roleTitle: spec.roleTitle,
+    capabilities: spec.capabilities,
+    workerSpec: spec,
+  });
+  const startedAt = Date.now();
+  await emit({
+    type: "worker_started",
+    taskId,
+    roleTitle: spec.roleTitle,
+    capabilities: spec.capabilities,
+    objective: spec.objective,
+    reason: "自动编排：独立 QA 阶段",
+  });
+  let summary = "";
+  let errors: string[] = [];
+  let qaFiles: string[] = [];
+  let version: { id: string; number: number } | null = null;
+  let usage: unknown = null;
+  let steps = 0;
+  try {
+    const qaTools: Record<string, Tool> = {
+      read_project_state: makeReadProjectStateTool(projectId),
+      read_current_app: makeReadCurrentAppTool(projectId),
+      list_files: makeListFilesTool(projectId),
+      read_file: makeReadFileTool(projectId),
+      search_files: makeSearchFilesTool(projectId),
+      write_file: makeWriteFileTool(projectId, { allowedPath: (filePath) => QA_TEST_PATH.test(filePath) }),
+      check_app: makeCheckAppTool(projectId),
+    };
+    const qa = new ToolLoopAgent({
+      model: provider(workerModelId("quality")),
+      instructions: buildWorkerInstructions({
+        project,
+        spec,
+        artifacts: [],
+        currentVersion,
+        includeCurrentApp: true,
+        language,
+        originalRequest,
+      }),
+      tools: qaTools,
+      stopWhen: isStepCount(QA_STEP_BUDGET),
+      maxOutputTokens: 20000,
+      toolCallConcurrency: 1,
+      providerOptions: DEEPSEEK_PROVIDER_OPTIONS as never,
+      onStepStart: (event: { steps?: readonly unknown[] }) => {
+        void emit({ type: "worker_step", taskId, stepNumber: (event?.steps?.length ?? 0) + 1 });
+      },
+      onToolExecutionStart: (event: { toolCall?: { toolName?: string } }) => {
+        void emit({ type: "worker_tool", taskId, toolName: event?.toolCall?.toolName ?? "unknown" });
+      },
+    });
+    const result = await qa.generate({
+      messages: [{ role: "user", content: `Independent QA stage (round ${round}). Original user request:
+${originalRequest}` }],
+    });
+    summary = result.text?.trim() ?? "";
+    usage = result.usage ?? null;
+    steps = result.steps?.length ?? 0;
+
+    const listed = await listWorkspaceFiles(projectId);
+    qaFiles = listed.files.map((file) => file.path).filter((filePath) => QA_TEST_PATH.test(filePath));
+    if (qaFiles.length === 0) {
+      errors = [
+        "Independent QA did not add any acceptance artifact. QA must add at least one independent test under app/tests/qa-*.test.js or E2E scenario under app/tests/e2e/qa-*.json, derived from the user request.",
+      ];
+    } else {
+      // Authoritative gate: commitWorkspace validates structure/build, runs ALL
+      // unit tests (builder + QA), applicable 2048 acceptance/persistence, and
+      // smoke; it only creates a version if everything passes.
+      const committed = await commitWorkspace({
+        projectId,
+        runId,
+        summary: `独立 QA 验收：新增 ${qaFiles.length} 个 QA 验收测试/场景并通过自动检查`,
+      });
+      if (committed.ok) {
+        version = { id: committed.version.id, number: committed.version.number };
+        await emit({
+          type: "version_created",
+          taskId,
+          versionId: committed.version.id,
+          versionNumber: committed.version.number,
+          bytes: committed.version.html.length,
+          summary: committed.version.summary,
+          format: "react-project",
+          fileCount: committed.fileCount,
+        });
+      } else if (committed.errors.some((error) => /No file changes since the current version/i.test(error))) {
+        // QA tests were already committed (for example by the Lead during a fix round).
+        version = null;
+      } else {
+        errors = committed.errors;
+      }
+    }
+  } catch (error) {
+    errors = [error instanceof Error ? error.message : String(error)];
+  }
+  const ok = errors.length === 0;
+  const durationMs = Date.now() - startedAt;
+  const taskResult = {
+    ok,
+    error: ok ? undefined : errors.join(" | "),
+    summary,
+    version,
+    qaFiles,
+    steps,
+  };
+  try {
+    await finishTask(taskId, ok ? "succeeded" : "failed", taskResult, usage as never);
+  } catch (error) {
+    console.error("[qa] finishTask failed", error);
+  }
+  await emit({
+    type: "worker_finished",
+    taskId,
+    roleTitle: spec.roleTitle,
+    ok,
+    error: ok ? undefined : errors.join(" | "),
+    summary,
+    version,
+    artifacts: [],
+    durationMs,
+    usage,
+    qaFiles,
+  });
+  return { ok, errors, summary, taskId, qaFiles, version };
+}
+
 export async function executeAgentRun(
   input: ExecuteAgentRunInput,
 ): Promise<ExecuteAgentRunResult> {
@@ -870,14 +1086,25 @@ export async function executeAgentRun(
     if (!project) throw new Error("Project not found");
     const messages = await getProjectMessages(projectId);
     const currentVersion = await getCurrentVersion(projectId);
+    const runStartVersionId = currentVersion?.id ?? null;
 
     await emit({ type: "run_started", runId, projectId });
+
+    const latestUserRequest = (() => {
+      for (let i = messages.length - 1; i >= 0; i -= 1) {
+        const message = messages[i];
+        if (message.role !== "user") continue;
+        const text = (message.content ?? "").trim();
+        if (text) return text.slice(0, 6000);
+      }
+      return "";
+    })();
 
     let workersStarted = 0;
 
     const spawnWorker = tool({
       description:
-        "Create a fresh worker agent with a focused brief and least-privilege capabilities. Read-only workers (no app/schema capability) can run concurrently when spawned together in one step; writer workers (app/schema) are serialized. Workers cannot create other workers.",
+        "Create a fresh worker agent with a focused brief and least-privilege capabilities. Read-only workers (no app/schema capability) can run concurrently when spawned together in one step; writer workers (app/schema) are serialized. Workers cannot create other workers. Set mode:'qa' for an independent QA worker: it may only add tests under app/tests/qa-*.test.js and run check_app; it must not modify app source, delete/weaken tests or commit (the Lead commits).",
       inputSchema: z.object({
         roleTitle: z.string().min(1).max(80),
         objective: z.string().min(1).max(1200),
@@ -887,6 +1114,7 @@ export async function executeAgentRun(
         inputArtifactIds: z.array(z.string()).max(10).optional(),
         includeCurrentApp: z.boolean().optional(),
         modelProfile: z.enum(["fast", "quality"]).optional(),
+        mode: z.enum(["build", "qa"]).optional(),
       }),
       execute: async (args) => {
         if (workersStarted >= 3) {
@@ -904,6 +1132,7 @@ export async function executeAgentRun(
           inputArtifactIds: args.inputArtifactIds,
           includeCurrentApp: args.includeCurrentApp,
           modelProfile: args.modelProfile,
+          mode: args.mode,
         };
         const needsWriteLock =
           spec.capabilities.includes("app") || spec.capabilities.includes("schema");
@@ -993,6 +1222,7 @@ export async function executeAgentRun(
                 currentVersion: workerCurrent,
                 includeCurrentApp,
                 language,
+                originalRequest: latestUserRequest,
               }),
               tools: workerTools,
               stopWhen: isStepCount(WORKER_STEP_BUDGET),
@@ -1029,7 +1259,7 @@ export async function executeAgentRun(
             });
             const summary = result.text?.trim() || "";
             const appError =
-              spec.capabilities.includes("app") && !versionTracker.value
+              spec.capabilities.includes("app") && !versionTracker.value && spec.mode !== "qa"
                 ? "Worker had app capability but did not successfully call commit_version (a version was not created)."
                 : undefined;
             const ok = !appError;
@@ -1159,7 +1389,8 @@ export async function executeAgentRun(
     });
 
     const result = await lead.generate({ messages: leadMessages });
-    const finalText = result.text?.trim();
+    let finalResult = result;
+    let finalText = result.text?.trim();
     if (!finalText) {
       const steps = Array.isArray((result as { steps?: unknown[] }).steps)
         ? (result as { steps: unknown[] }).steps.length
@@ -1169,13 +1400,59 @@ export async function executeAgentRun(
         `Lead produced no final reply after ${steps ?? "?"} step(s)${finishReason ? ` (finishReason: ${finishReason})` : ""}. Step budget: ${LEAD_STEP_BUDGET} (MILO_LEAD_MAX_STEPS). If the task is larger than the budget, delegate to a worker with spawn_worker or raise the configured budget; do not leave the run without a summary.`,
       );
     }
-    await finishRunSuccess(runId, finalText, result.usage);
+
+    // Automatic independent QA stage: runs whenever this run committed a new
+    // version (new app or changes). QA is a separate agent with its own context
+    // and restricted tools; it adds app/tests/qa-*.test.js and runs check_app.
+    // If QA fails, the Lead gets its findings and a fix round; QA then re-runs.
+    const versionAfterLead = await getCurrentVersion(projectId);
+    if (versionAfterLead && versionAfterLead.id !== runStartVersionId) {
+      let qa = await runIndependentQaStage({
+        projectId,
+        runId,
+        language,
+        originalRequest: latestUserRequest || userMessage,
+        round: 1,
+        emit,
+      });
+      if (!qa.ok) {
+        const qaFeedback = `Independent QA stage (automatic, independent agent) failed. QA errors:\n${qa.errors.map((error) => `- ${error}`).join("\n")}\nQA summary:\n${qa.summary || "(no summary)"}\nQA tests remain in the workspace under app/tests/qa-*.test.js. Fix the app or delegate a fix; do NOT delete or weaken any QA/builder tests. Run check_app and commit_version when fixed; QA will re-run automatically.`;
+        const fixMessages: ModelMessage[] = [
+          ...leadMessages,
+          { role: "assistant", content: finalText },
+          { role: "user", content: qaFeedback },
+        ];
+        const fixResult = await lead.generate({ messages: fixMessages });
+        finalResult = fixResult;
+        finalText = fixResult.text?.trim() || finalText;
+        qa = await runIndependentQaStage({
+          projectId,
+          runId,
+          language,
+          originalRequest: latestUserRequest || userMessage,
+          round: 2,
+          emit,
+        });
+      }
+      if (qa.ok) {
+        const filesNote = qa.qaFiles.length ? `（${qa.qaFiles.join("、")}）` : "";
+        finalText = `${finalText}\n\n独立 QA 验收：独立 QA Agent 已从原始需求补充验收测试${filesNote}，并通过 check_app / 自动验收${
+          qa.version ? `（已提交版本 v${qa.version.number}）` : ""
+        }。`;
+      } else {
+        throw new Error(
+          `Independent QA acceptance failed after a fix round: ${qa.errors.slice(0, 3).join(" | ") || "unknown QA failure"}`,
+        );
+      }
+    }
+
+    await finishRunSuccess(runId, finalText, finalResult.usage);
     await emit({ type: "assistant_message", content: finalText });
     await emit({
       type: "run_finished",
       runId,
       status: "succeeded",
-      usage: result.usage,
+      usage: finalResult.usage,
     });
     return { ok: true };
   } catch (error) {

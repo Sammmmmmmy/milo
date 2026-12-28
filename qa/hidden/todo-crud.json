@@ -1,0 +1,15 @@
+{
+  "name": "todo: add -> reload -> toggle -> delete (real browser + real DB)",
+  "steps": [
+    { "action": "fill", "placeholder": "添加新的待办事项…", "value": "买牛奶" },
+    { "action": "click", "text": "添加" },
+    { "action": "expectText", "text": "买牛奶" },
+    { "action": "reload" },
+    { "action": "expectText", "text": "买牛奶" },
+    { "action": "click", "text": "买牛奶" },
+    { "action": "expectText", "text": "未完成 0 项" },
+    { "action": "click", "selector": ".btn-delete" },
+    { "action": "expectNoText", "text": "买牛奶" },
+    { "action": "expectRows", "table": "todos", "count": 0 }
+  ]
+}

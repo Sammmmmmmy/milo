@@ -19,6 +19,8 @@ export type WorkerSpec = {
   inputArtifactIds?: string[];
   includeCurrentApp?: boolean;
   modelProfile?: ModelProfile;
+  /** "qa" = independent QA worker: adds acceptance tests only, does not edit app source or commit. */
+  mode?: "build" | "qa";
 };
 
 export type Project = {
