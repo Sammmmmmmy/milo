@@ -239,6 +239,7 @@ const zh: Record<string, string> = {
   Runs: "运行记录",
   Refresh: "刷新",
   "Refreshing…": "刷新中…",
+  "Fit view": "适应画布",
   "Run #{n}": "运行 #{n}",
   Succeeded: "成功",
   Failed: "失败",
