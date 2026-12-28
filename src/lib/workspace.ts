@@ -247,7 +247,13 @@ async function currentProjectAndBuild(projectId: string) {
   const state = await getWorkspace(projectId);
   const project = await getProject(projectId);
   if (!project) return { ok: false as const, errors: ["Project not found"] };
-  const built = await validateAndBuildProject(state.files, { schema: project.schemaSnapshot });
+  // A project with no committed version yet must ship project unit tests before
+  // its first commit. Older projects keep working; their tests run when present.
+  const current = await getCurrentVersion(projectId);
+  const built = await validateAndBuildProject(state.files, {
+    schema: project.schemaSnapshot,
+    requireTests: !current,
+  });
   return { ok: true as const, state, project, built };
 }
 

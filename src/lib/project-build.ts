@@ -3,6 +3,8 @@ import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { validateSourceCode } from "./app-validation";
+import { checkGameDirections } from "./game-direction-check";
+import { isProjectTestFile, runProjectTests } from "./project-tests";
 import { smokeTestApp } from "./runtime-smoke";
 import {
   frontendRoot,
@@ -153,7 +155,7 @@ function detectEntry(indexHtml: string, relFiles: Record<string, string>): strin
 
 export async function validateAndBuildProject(
   filesInput: ProjectFiles,
-  options?: { schema?: SchemaSnapshot },
+  options?: { schema?: SchemaSnapshot; requireTests?: boolean },
 ): Promise<ProjectBuildResult> {
   const errors: string[] = [];
   if (!filesInput || typeof filesInput !== "object" || Array.isArray(filesInput)) {
@@ -262,6 +264,9 @@ export async function validateAndBuildProject(
 
   let usesPersistence = false;
   for (const file of Object.keys(relFiles)) {
+    // Unit tests under tests/ are executed by the Node test runner; they are
+    // not part of the browser bundle and may import node:test/node:assert.
+    if (isProjectTestFile(file)) continue;
     const fullPath = rootPath(file);
     const content = relFiles[file];
     const extension = path.extname(file).toLowerCase();
@@ -376,7 +381,20 @@ export async function validateAndBuildProject(
     if (html.length > 600_000) {
       return { ok: false, errors: [`Built app is too large (${html.length} chars); simplify the project.`] };
     }
-    // Runtime smoke test: mount in a headless DOM with a mock SDK and exercise
+    // 1) Generated project unit tests (visible in the project, run in a child
+    // process). Failing tests block check/commit.
+    const testErrors = await runProjectTests(workDir, relFiles, rootLabel, {
+      requireTests: options?.requireTests,
+    });
+    if (testErrors.length) return { ok: false, errors: testErrors };
+
+    // 2) Independent acceptance fixture: for 2048-style projects, verify arrow
+    // direction semantics on a fixed single-tile board using the exported pure
+    // movement function (right must move right; down must move down).
+    const directionErrors = await checkGameDirections(workDir, relFiles, rootLabel);
+    if (directionErrors.length) return { ok: false, errors: directionErrors };
+
+    // 3) Runtime smoke test: mount in a headless DOM with a mock SDK and exercise
     // keyboard + safe button interactions. Catches runtime crashes that esbuild
     // cannot (for example, a game crashing on the first arrow-key press).
     if (options?.schema) {
