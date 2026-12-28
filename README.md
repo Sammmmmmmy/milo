@@ -57,7 +57,7 @@
     * 平台**不固定阶段顺序**；固定的是 Guardrail：commit 门禁（构建/单测/E2E/专项/冒烟）、QA 权限（只写测试/不能改源码/不能删弱化测试/不能提交）、隐藏回归、发布手动；若新版本没有通过 `qa_stage`，最终回复会被平台明确标记为“未独立 QA 验证”。
   - **Plan Stage 工具**：需求分析/方案（范围/假设/数据模型/交互/可测试验收标准/测试计划/风险）保存为 `spec` artifact；Lead 可把 artifact 传给 `qa_stage`，QA 同时基于原始需求 + 方案。
   - **QA Stage 工具**：独立 QA Agent（DeepSeek quality、独立上下文/受限工具）：只允许写 `app/tests/qa-*.test.js` 与 `app/tests/e2e/qa-*.json`；运行 `check_app`；通过后平台自动提交 QA 测试；失败返回 findings，Lead 修复后再次调用（最多 2 次）；QA 产出在代码面板/导出可见。
-  - **Workflow 视图**：阶段工具产生 `plan / qa / finalize` 事件（含 started/succeeded/failed/skipped、round、detail），Workflow 拓扑上方按实际轨迹显示阶段条；Plan/QA 是独立 worker 节点；纯问答无阶段或仅收尾。
+  - **Workflow 视图**：阶段工具产生 `plan / qa / finalize` 事件（含 started/succeeded/failed/skipped、round、detail），Workflow 拓扑上方按实际轨迹显示阶段条；Plan/QA 是独立 worker 节点；纯问答无阶段或仅收尾；**布局为从左到右**（串行阶段按列向右推进，同一阶段并行 worker 在同一列上下堆叠）。
   - **E2E 场景（QA 编写）**：JSON DSL（fill/click/press/expectText/expectNoText/reload/wait），`check_app` 用 jsdom + mock SDK 执行；同一套场景可用真实 Chrome + 真实 API/DB 回放（`scripts/qa-e2e-scenarios.mjs`）。
   - **隐藏回归集**：`qa/hidden/`（例如 todo-crud.json）+ 平台内部 2048 方向/持久化门禁不进入生成项目；Builder/QA 不可见（防过拟合），但用户/evaluator/CI 可见可审；`pnpm test:qa-hidden`、`pnpm test:e2e`。
   - **独立方向验收**：对 2048 类应用，用固定单块棋盘直接调用生成项目导出的纯 `move(board, direction)`（支持 4×4 或扁平 16 数组、多种别名/返回形状），校验 right/down/left/up；失败给出具体坐标和“right/down 旋转互换”提示；

@@ -251,7 +251,7 @@ generated-project/
 ### 3.3.1.1 需求分析 / 方案阶段（Plan）与动态工作流
 - **先分析再开发**：新应用或会修改应用的请求，平台在写代码前自动运行独立 Plan Stage；纯问答跳过。Plan 输出《需求分析与方案》：范围/不做项、关键假设、数据模型（≤4 表/8 列、仅追加）、页面与交互、**可测试验收标准**（含常见失败模式：方向映射、合并、最高分单行/刷新、快速输入、CRUD/回滚等）、测试计划、风险。
 - Plan 保存为 `spec` artifact，同时注入 Lead（按方案实现、把验收标准传给 worker）与独立 QA（按原始需求 + 方案验收）；Plan 作为独立任务节点出现在时间线/工作流中。
-- **Dynamic workflow 接入工作流视图**：运行时会写入 `workflow_stage` 事件（stage=plan/build/qa/fix/finalize，status=started/succeeded/failed/skipped，round、detail、耗时）。既有 Workflow 视图（ReactFlow）在拓扑上方渲染**编排阶段条**，按真实执行顺序显示 `需求分析 → 开发 → 独立 QA → 修复 → 收尾`；QA 失败→Fix→QA 复验会显示轮次，纯问答会显示“已跳过”的 Plan/Build。worker 节点仍保留（Plan/QA 是独立节点）。
+- **Dynamic workflow 接入工作流视图**：运行时会写入 `workflow_stage` 事件（stage=plan/build/qa/fix/finalize，status=started/succeeded/failed/skipped，round、detail、耗时）。既有 Workflow 视图（ReactFlow）**从左到右布局**（串行阶段按列向右，同阶段并行 worker 在同一列上下堆叠），并在拓扑上方渲染**编排阶段条**，按真实执行顺序显示 `需求分析 → 开发 → 独立 QA → 修复 → 收尾`；QA 失败→Fix→QA 复验会显示轮次，纯问答会显示“已跳过”的 Plan/Build。worker 节点仍保留（Plan/QA 是独立节点）。
 - 本地实测（待办改标题）：`Plan started→succeeded → Build started→succeeded(v5) → QA started(round1)→自动提交 v6→QA succeeded → Finalize started→succeeded`；工作流视图阶段条显示「需求分析、开发、独立 QA、收尾」，QA 生成 5 个验收产物；截图 `spikes/screenshots/final-workflow-stages.png`。
 - 仍属**固定策略 + 动态执行**（平台决定阶段；分支/循环/跳过由状态驱动），还不是 durable workflow engine：阶段状态目前落在 `agent_events`，没有独立 stage 表、阶段级 timeout/cancel/resume；线上曾出现 check_app 后 run 长时间 running，下一步应补阶段状态机与超时/取消。
 

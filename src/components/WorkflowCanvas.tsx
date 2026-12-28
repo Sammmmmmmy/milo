@@ -28,9 +28,10 @@ import type {
 } from "@/lib/types";
 
 const NODE_WIDTH = 320;
-const ROW_Y = 280;
-const CHAIN_STEP = 320;
-const COL_GAP = 48;
+// Left-to-right layout: serial steps become columns; parallel workers in the
+// same step stack vertically within their column.
+const COLUMN_STEP = 400;
+const PARALLEL_ROW_STEP = 340;
 const END_WIDTH = 260;
 
 function asString(value: unknown): string {
@@ -216,7 +217,7 @@ function LeadNode({ data, selected }: NodeProps) {
     >
       <Handle
         type="source"
-        position={Position.Bottom}
+        position={Position.Right}
         id="out"
         style={{ width: 9, height: 9, background: "#6366f1", border: "2px solid #fff" }}
       />
@@ -277,7 +278,7 @@ function EndNode({ data, selected }: NodeProps) {
     >
       <Handle
         type="target"
-        position={Position.Top}
+        position={Position.Left}
         id="in"
         style={{ width: 9, height: 9, background: "#6366f1", border: "2px solid #fff" }}
       />
@@ -328,13 +329,13 @@ function WorkerNode({ data, selected }: NodeProps) {
     >
       <Handle
         type="target"
-        position={Position.Top}
+        position={Position.Left}
         id="in"
         style={{ width: 9, height: 9, background: "#6366f1", border: "2px solid #fff" }}
       />
       <Handle
         type="source"
-        position={Position.Bottom}
+        position={Position.Right}
         id="out"
         style={{ width: 9, height: 9, background: "#6366f1", border: "2px solid #fff" }}
       />
@@ -561,25 +562,28 @@ export default function WorkflowCanvas({ projectId }: { projectId: string }) {
       id: endId,
       type: "end",
       position: {
-        x: (NODE_WIDTH - END_WIDTH) / 2,
-        y: ROW_Y + groups.length * CHAIN_STEP,
+        // After all serial columns, vertically centered on the main row.
+        x: COLUMN_STEP * (groups.length + 1),
+        y: 0,
       },
       data: { run, finalReply },
+      sourcePosition: Position.Right,
+      targetPosition: Position.Left,
       style: { width: END_WIDTH },
     };
 
     const workerNodes: Node[] = [];
     groups.forEach((group, groupIndex) => {
       const count = group.tasks.length;
-      const totalWidth = count * NODE_WIDTH + (count - 1) * COL_GAP;
-      const startX = NODE_WIDTH / 2 - totalWidth / 2;
       group.tasks.forEach((task, index) => {
         workerNodes.push({
           id: `worker-${task.id}`,
           type: "worker",
           position: {
-            x: startX + index * (NODE_WIDTH + COL_GAP),
-            y: ROW_Y + groupIndex * CHAIN_STEP,
+            // Serial groups advance left→right; parallel workers in the same
+            // group share a column and stack vertically around the main row.
+            x: COLUMN_STEP * (groupIndex + 1),
+            y: (index - (count - 1) / 2) * PARALLEL_ROW_STEP,
           },
           data: {
             task,
@@ -587,6 +591,8 @@ export default function WorkflowCanvas({ projectId }: { projectId: string }) {
             artifacts: runArtifacts,
             runStatus: run.status,
           },
+          sourcePosition: Position.Right,
+          targetPosition: Position.Left,
           style: { width: NODE_WIDTH },
         });
       });
@@ -602,6 +608,7 @@ export default function WorkflowCanvas({ projectId }: { projectId: string }) {
           tools: runLeadTools,
           workerCount: runTasks.length,
         },
+        sourcePosition: Position.Right,
         style: { width: NODE_WIDTH },
       },
       ...workerNodes,
@@ -615,9 +622,9 @@ export default function WorkflowCanvas({ projectId }: { projectId: string }) {
         groupIndex === 0
           ? [{ id: leadId }]
           : (previousGroup?.tasks ?? []).map((task) => ({ id: `worker-${task.id}` }));
-      // Topology speaks for itself: parallel groups sit side by side, and
-      // every edge from Milo is a spawn (创建). Edges between groups represent
-      // serial execution order (串行).
+      // Topology speaks for itself: serial groups advance left→right, and
+      // parallel workers in the same group stack vertically in one column;
+      // every edge from Milo is a spawn (创建), edges between groups are 串行.
       const label = groupIndex === 0 ? t("spawns") : t("Serial");
       for (const source of sources) {
         for (const task of group.tasks) {
