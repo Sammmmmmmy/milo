@@ -1,10 +1,10 @@
 # Milo — Atoms-style App Builder
 
-> 用自然语言描述一个应用，**Milo**（产品名，同时是固定的编排者；运行时内部角色 `Lead`）在运行时创建 worker，生成可交互、带真实 Postgres 数据的 **Vite + React 多文件项目**，并在前端项目内自动生成 `src/api/` 接口层（request 函数 + 契约）；提供工作区文件工具、`check_app`（校验 + 构建 + 无头运行时冒烟）、`commit_version`、版本历史、回滚和公开链接。无登录、无 AI 代码审查；内置自动运行时冒烟检验。
+> 用自然语言描述一个应用，**Milo**（产品名，同时是固定的编排者；运行时内部角色 `Lead`）在运行时创建 worker，生成可交互、带真实 Postgres 数据的 **Vite + React 多文件项目**，并在前端项目内自动生成 `src/api/` 接口层（request 函数 + 契约）；提供工作区文件工具、`check_app`（校验 + 构建 + 生成项目单测 + 独立方向验收 + 无头运行时冒烟）、`commit_version`、版本历史、回滚和公开链接。无登录、无 AI 代码审查；测试与验收是提交门禁的一部分。
 
 > **品牌命名**：产品名已定为 **Milo**（曾用工作名 Molecule）；为兼容已生成应用，注入 SDK 的标识符保留 `window.Molecule.db` / `window.Molecule.visitorId`。
 
-**Status**: 已部署 Railway + Neon：https://milo-production-953e7645.up.railway.app/ ；本地预览：`http://localhost:3000`。验收示例：[私人电影节 2026](https://milo-production-953e7645.up.railway.app/p/prj_6cac7154-2de5-476b-85e1-6aba2874b783)、[React 2048](https://milo-production-953e7645.up.railway.app/p/prj_bb47c456-cc7e-4eb4-a111-5db0142fab8c)。架构已升级为 **C 方案**：Milo 主对话 + 受限专家 worker；**运行级工作区 + 文件工具（list/read/search/write/edit/delete）→ `check_app` → `commit_version`**；真实 Vite + React 多文件源码（`app/` 直接作为 Vite 根）+ 自动生成的 `app/src/api/` 接口层；公开发布仍由用户在 UI 点击。部署方式见 [Deploy](#deploy)。
+**Status**: 已部署 Railway + Neon：https://milo-production-953e7645.up.railway.app/ ；本地预览：`http://localhost:3000`。验收示例：[私人电影节 2026](https://milo-production-953e7645.up.railway.app/p/prj_6cac7154-2de5-476b-85e1-6aba2874b783)、[React 2048](https://milo-production-953e7645.up.railway.app/p/prj_9a707b34-be38-4873-8fa2-e3a82406a202)。架构已升级为 **C 方案**：Milo 主对话 + 受限专家 worker；**运行级工作区 + 文件工具（list/read/search/write/edit/delete）→ `check_app` → `commit_version`**；真实 Vite + React 多文件源码（`app/` 直接作为 Vite 根）+ 自动生成的 `app/src/api/` 接口层；公开发布仍由用户在 UI 点击。部署方式见 [Deploy](#deploy)。
 
 ![Milo home: minimal Next.js-style landing](spikes/screenshots/final-home-milo-zh.png)
 
@@ -48,7 +48,13 @@
 - **工具白名单单一来源**：`src/lib/agent/tool-registry.ts` 是唯一 registry；prompt 工具清单、worker `requiredTools`、UI 中文标签均由 registry 派生；`pnpm test:allowlist` 断言白名单。
 - **只读并行 + 单写者**：只读 worker 同一 step 并行；writer worker、Milo 文件写入与 `commit_version`/`commit_schema` 通过项目锁串行；`spawn_worker.reason` 显示在“委派给 X — 原因”；时间线给并发 worker 标 `并行`。
 - **运行时隔离**：生成应用运行在 `sandbox="allow-scripts allow-forms"` iframe；CSP `default-src 'none'`、`form-action 'none'`、`connect-src 'none'`；允许 JS 处理表单事件，但真实表单提交与外部网络被阻止；数据只能走注入 SDK 的 postMessage 桥。
-- **自动检验（确定性 + 运行时冒烟）**：项目结构/入口/package 依赖白名单/import 白名单/源码 AST 禁用 API/持久化调用/HTML/CSS 外链检查 + esbuild 构建；构建后把 HTML 挂载到 jsdom，注入 mock SDK，执行方向键与安全按钮交互并捕获运行时错误；失败则 `check_app` / `commit_version` 报错且不建版本。不包含 AI 代码审查；无任意 shell。
+- **自动检验（单测 + 独立方向验收 + 运行时冒烟）**：
+  - **生成项目单测**：新项目必须在 `app/tests/*.test.js` 写 `node:test` + `node:assert/strict` 单测；`check_app`/`commit_version` 用 esbuild 打包并在独立 Node 进程中运行；失败不建版本；测试随源码展示/导出；
+  - **独立方向验收**：对 2048 类应用，用固定单块棋盘直接调用生成项目导出的纯 `move(board, direction)`（支持 4×4 或扁平 16 数组、多种别名/返回形状），校验 right/down/left/up；失败给出具体坐标和“right/down 旋转互换”提示；
+  - **运行时冒烟**：把构建 HTML 挂入 jsdom，注入 mock SDK，执行方向键与安全按钮交互并捕获运行时错误；
+  - **首提交门禁**：新项目第一次 `commit_version` 必须包含单测；老项目保留兼容。
+  - 另修复了两个平台自身问题：局部变量 `top` 被误判为 `window.top`；Next 服务端动态 import 校验模块失败（改为 VM 内执行 CJS bundle）。
+  - 边界：单测由 builder 生成，仍可能有盲区；目前没有独立 QA Agent / 真实浏览器 E2E 回归；持久化并发（如“只保留一行”）尚未纳入验收——线上新 2048 快速连按曾出现 3 行 `best_score`（已清理），下一步补持久化验收 + Playwright 回归。
 - **旧单文件兼容**：历史 `files=null` 的 HTML 版本继续可查看/回滚/发布；代码面板显示旧版虚拟视图；编辑旧项目需在 workspace 重建为 React 项目文件后 `commit_version`（`read_current_app` 读取旧 HTML）。
 - **每浏览器匿名 ID**：宿主给每个浏览器一个随机 `visitorId`（存在宿主页面的 localStorage），可用于“每浏览器一票”等场景；它不是登录或鉴权。
 - **对话区（Milo）**：最新一轮对话按“用户消息 → Milo 回复”组织；顶部大号 `Milo` 名字（无圆点，最大字号）下方是可折叠的 **查看/收起执行过程**（与 Milo 名字左对齐，不缩进），右侧只显示状态点和耗时；不展示 worker 数量。默认折叠，只展示 Milo 对话框与内嵌版本卡。
@@ -281,7 +287,7 @@ docs/                            技术方案与 Agent 架构
 - **写锁与多标签页**：同一项目同时发起多个 run 的行为未做互斥；P0 假定单用户。
 - **成本**：用量记录在 `agent_runs.usage` / `agent_tasks.usage`；未做成本上限/配额 UI；一次生成约 60k tokens，一次编辑约 30k tokens（观测值）。
 - **工具白名单测试**：`pnpm test:allowlist`（断言 Milo 15、worker 14、read=6、read+app=11、全能力=14、worker 无 spawn_worker）。
-- **运行时限制**：单次 run 有 step/worker 上限（Milo 12 steps、max output 20k；worker 24 steps、20k；最多 3 workers；每个 run 300s 目标）；复杂需求可能需要多轮对话。
+- **运行时限制**：循环保护预算可配置且对 Agent 明示：`MILO_LEAD_MAX_STEPS`（默认 30）、`MILO_WORKER_MAX_STEPS`（默认 40）；max output 20k；最多 3 workers。Lead 保留自主决策（可直接构建也可委派 worker），不再强制“新应用必须委派”；预算耗尽时错误会明确给出步数与配置项。
 - **直接改 vs 委派是策略判断，不是硬编码**：Milo 拥有完整 builder 工具，是否自己改由 prompt 决策表 + 模型判断；新应用默认走 worker，极小的单表应用才建议直接建；模糊请求应先问一句（当前为 prompt 约束，未做强制）。
 - **工作区限制**：staging workspace 存在进程内存（单实例 Railway）；服务重启或 run 结束会丢弃未提交改动；暂不支持跨 run 草稿。
 - **过程旁白由模型生成**：句数和长短不固定；旧 run 没有 `lead_note`，不会补；直接回答且不调用工具时不会产生旁白，最终回复就是内容。
