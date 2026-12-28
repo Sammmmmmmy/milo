@@ -198,6 +198,7 @@ export default function BuilderClient({
     initialState.project.currentVersionId,
   );
   const [tab, setTab] = useState<Tab>("preview");
+  const [artifactCount, setArtifactCount] = useState(0);
   const [input, setInput] = useState("");
   const [attachments, setAttachments] = useState<MessageImage[]>([]);
   const [attachmentError, setAttachmentError] = useState<string | null>(null);
@@ -218,6 +219,31 @@ export default function BuilderClient({
     currentVersion ??
     versions[0] ??
     null;
+
+  // Artifact count shown in the top tab (like "Versions · N").
+  useEffect(() => {
+    let cancelled = false;
+    async function loadArtifactCount() {
+      try {
+        const response = await fetch(`/api/projects/${projectId}/workflow`, { cache: "no-store" });
+        if (!response.ok) return;
+        const payload = (await response.json()) as { runs?: Array<{ artifacts?: unknown[] }> };
+        const count = (payload.runs ?? []).reduce(
+          (sum, run) => sum + (Array.isArray(run.artifacts) ? run.artifacts.length : 0),
+          0,
+        );
+        if (!cancelled) setArtifactCount(count);
+      } catch {
+        // Non-critical badge; ignore transient errors.
+      }
+    }
+    void loadArtifactCount();
+    const timer = window.setInterval(() => void loadArtifactCount(), 4000);
+    return () => {
+      cancelled = true;
+      window.clearInterval(timer);
+    };
+  }, [projectId]);
 
   useEffect(() => {
     const el = scrollRef.current;
@@ -879,7 +905,7 @@ export default function BuilderClient({
                 ["data", t("Data")],
                 ["versions", versions.length ? `${t("Versions")} · ${versions.length}` : t("Versions")],
                 ["workflow", t("Workflow")],
-                ["artifacts", t("Artifacts")],
+                ["artifacts", artifactCount > 0 ? `${t("Artifacts")} · ${artifactCount}` : t("Artifacts")],
               ] as Array<[Tab, string]>
             ).map(([key, label]) => (
               <button

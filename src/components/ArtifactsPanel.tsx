@@ -152,7 +152,6 @@ export default function ArtifactsPanel({ projectId }: { projectId: string }) {
             <h2 className="text-[15px] font-semibold tracking-tight text-slate-900">
               {t("Agent-registered artifacts")}
             </h2>
-            <span className="text-xs tabular-nums text-slate-400">{artifacts.length}</span>
           </div>
           <p className="mt-1 text-[11px] leading-4 text-slate-400">
             {t("type (file) + name, registered by the producing agent")}
