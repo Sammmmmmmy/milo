@@ -206,6 +206,8 @@ const zh: Record<string, string> = {
   read_file: "读取文件",
   search_files: "搜索文件",
   check_app: "校验应用",
+  plan_stage: "需求分析",
+  qa_stage: "独立 QA",
   commit_version: "保存版本",
   query_app_data: "查询应用数据",
   "Read project state": "读取项目状态",

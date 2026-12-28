@@ -38,7 +38,7 @@
 
 - **主对话 + 受限专家 worker（player-coach）**：参考 Claude Code 的 main conversation + subagents，Milo 是固定主对话 Agent，拥有完整读写/提交工具；worker 是 fresh context、能力白名单专家，不能创建 worker。局部小改、简单 schema 增量由 Milo 直接完成；新应用/大改默认委派；只读 worker 可并行，写者串行单写者。
 - **真实 Vite + React 多文件项目**：`package.json`、`vite.config.js`、`index.html`、`src/main.jsx`、`src/App.jsx`、`src/components/*`、`src/styles.css` 均为真实源文件；平台用 esbuild 构建预览；代码面板展示真实文件树，不再从 HTML 拆 CSS/JS。
-- **C 工具集（15 / 14）**：Milo：`read_project_state / read_artifact / read_current_app / list_files / read_file / search_files / write_file / edit_file / delete_file / check_app / commit_version / save_artifact / commit_schema / query_app_data / spawn_worker`；worker 按 capabilities 派生（read 6 / artifact 1 / schema 1 / app 5 / data 1 = 14），永不含 `spawn_worker`。`pnpm test:allowlist` 断言 Milo 15、worker 14、read=6、read+app=11、全能力=14。
+- **C 工具集（17 / 14）**：Milo：`read_project_state / read_artifact / read_current_app / list_files / read_file / search_files / write_file / edit_file / delete_file / check_app / commit_version / save_artifact / commit_schema / query_app_data / plan_stage / qa_stage / spawn_worker`；worker 按 capabilities 派生（read 6 / artifact 1 / schema 1 / app 5 / data 1 = 14），永不含 `spawn_worker`。`pnpm test:allowlist` 断言 Milo 17、worker 14、read=6、read+app=11、全能力=14。
 - **工作区 + 显式版本**：运行从当前版本初始化 staging workspace；`write_file` 新建/完整重写，`edit_file` 用 SEARCH/REPLACE（`old_string` 必须唯一匹配），`delete_file` 删除；`check_app` 校验 + esbuild 试构建 + **无头运行时冒烟检验**；`commit_version` 收尾成不可变版本；默认不公开，公开发布仍由用户在 UI 点击「发布」。运行结束未提交改动丢弃。
 - **注册式 App API + 扁平 request 函数**：在原有 `POST /api/apps/:id/data`（Data API）之上，按 schema 注册 REST 路由（`GET/POST/PATCH/DELETE /api/apps/:id/api/<table>...`）；每个 API 对应一个生成在 `src/lib/api.js` 的 request 函数（如 `list_films(options?) → window.Molecule.api.films.list(options)`）；handler 复用 `queryAppData`；`server/api.md`、`openapi.json`、`schema.json` 与 `src/lib/api.js` 全部由同一注册表生成；`src/lib/api.js` 只读、随版本保存/回滚。
 - **项目内 `src/api/` 接口层（app 根布局）**：新项目为 `app/` 直接作为 Vite 根 + `app/src/api/`（`request.js` + `api.md` + `openapi.json` + `schema.json`），不再有 `frontend/` 或 `server/`；`commit_version` 自动生成、只读、随版本回滚；代码面板直接从 `app/` 展示、不显示项目名根节点、不加平台标签；真实后端仍由平台注册式 App API + Data API 承载。旧 `app/frontend` 与根布局项目保持兼容。
@@ -50,8 +50,14 @@
 - **运行时隔离**：生成应用运行在 `sandbox="allow-scripts allow-forms"` iframe；CSP `default-src 'none'`、`form-action 'none'`、`connect-src 'none'`；允许 JS 处理表单事件，但真实表单提交与外部网络被阻止；数据只能走注入 SDK 的 postMessage 桥。
 - **自动检验（单测 + 独立方向验收 + 运行时冒烟）**：
   - **生成项目单测**：新项目必须在 `app/tests/*.test.js` 写 `node:test` + `node:assert/strict` 单测；`check_app`/`commit_version` 用 esbuild 打包并在独立 Node 进程中运行；失败不建版本；测试随源码展示/导出；
-  - **Plan / 需求分析阶段（自动编排）**：新应用或会修改应用的请求，在写代码前先由独立 Plan 阶段产出《需求分析与方案》（范围/假设/数据模型/交互/可测试验收标准/测试计划/风险），保存为 `spec` artifact，并注入 Lead 与独立 QA；纯问答跳过。工作流视图会显示 `需求分析 → 开发 → 独立 QA → 修复 → 收尾` 的动态阶段条（含轮次/跳过/失败）。
-  - **QA Agent（独立编排）**：每次运行只要产生了新版本，平台会自动进入独立 QA Stage（独立上下文/角色/工具、原始需求原文直传、DeepSeek quality 模型）：只允许写 `app/tests/qa-*.test.js`（纯逻辑单测）和 `app/tests/e2e/qa-*.json`（通用 UI 流程场景），不能改业务源码、删除/弱化测试或提交；运行 `check_app`（单测 + E2E 场景 + 方向/持久化验收 + 冒烟）。通过后平台自动提交 QA 测试/场景（版本 +1）；失败则把 QA 发现交回 Lead 修复并再跑一轮 QA，仍失败则 run 失败。QA 产出在代码面板/导出中可见。
+  - **动态 Stage 工具（不再写死阶段顺序）**：`plan_stage`、`qa_stage` 与 `spawn_worker` 一样是 Lead 可调用的工具，由 Lead 按本轮意图/历史/风险选择：
+    * 新应用/大改：`plan_stage → 构建（直接或 worker）→ qa_stage(full) → commit`；
+    * 下一轮修 bug/小改：诊断/复现 → 修复 → `qa_stage(targeted)` → commit，不强行走完整 Plan；
+    * 纯问答/回滚/发布咨询：不调 plan/qa；
+    * 平台**不固定阶段顺序**；固定的是 Guardrail：commit 门禁（构建/单测/E2E/专项/冒烟）、QA 权限（只写测试/不能改源码/不能删弱化测试/不能提交）、隐藏回归、发布手动；若新版本没有通过 `qa_stage`，最终回复会被平台明确标记为“未独立 QA 验证”。
+  - **Plan Stage 工具**：需求分析/方案（范围/假设/数据模型/交互/可测试验收标准/测试计划/风险）保存为 `spec` artifact；Lead 可把 artifact 传给 `qa_stage`，QA 同时基于原始需求 + 方案。
+  - **QA Stage 工具**：独立 QA Agent（DeepSeek quality、独立上下文/受限工具）：只允许写 `app/tests/qa-*.test.js` 与 `app/tests/e2e/qa-*.json`；运行 `check_app`；通过后平台自动提交 QA 测试；失败返回 findings，Lead 修复后再次调用（最多 2 次）；QA 产出在代码面板/导出可见。
+  - **Workflow 视图**：阶段工具产生 `plan / qa / finalize` 事件（含 started/succeeded/failed/skipped、round、detail），Workflow 拓扑上方按实际轨迹显示阶段条；Plan/QA 是独立 worker 节点；纯问答无阶段或仅收尾。
   - **E2E 场景（QA 编写）**：JSON DSL（fill/click/press/expectText/expectNoText/reload/wait），`check_app` 用 jsdom + mock SDK 执行；同一套场景可用真实 Chrome + 真实 API/DB 回放（`scripts/qa-e2e-scenarios.mjs`）。
   - **隐藏回归集**：`qa/hidden/`（例如 todo-crud.json）+ 平台内部 2048 方向/持久化门禁不进入生成项目；Builder/QA 不可见（防过拟合），但用户/evaluator/CI 可见可审；`pnpm test:qa-hidden`、`pnpm test:e2e`。
   - **独立方向验收**：对 2048 类应用，用固定单块棋盘直接调用生成项目导出的纯 `move(board, direction)`（支持 4×4 或扁平 16 数组、多种别名/返回形状），校验 right/down/left/up；失败给出具体坐标和“right/down 旋转互换”提示；
@@ -291,7 +297,7 @@ docs/                            技术方案与 Agent 架构
 - **单实例/串行**：每个项目用进程内锁串行化 worker；单机演示足够；多实例部署需要换成 DB advisory lock。
 - **写锁与多标签页**：同一项目同时发起多个 run 的行为未做互斥；P0 假定单用户。
 - **成本**：用量记录在 `agent_runs.usage` / `agent_tasks.usage`；未做成本上限/配额 UI；一次生成约 60k tokens，一次编辑约 30k tokens（观测值）。
-- **工具白名单测试**：`pnpm test:allowlist`（断言 Milo 15、worker 14、read=6、read+app=11、全能力=14、worker 无 spawn_worker）。
+- **工具白名单测试**：`pnpm test:allowlist`（断言 Milo 17、worker 14、read=6、read+app=11、全能力=14、worker 无 spawn_worker）。
 - **运行时限制**：循环保护预算可配置且对 Agent 明示：`MILO_LEAD_MAX_STEPS`（默认 30）、`MILO_WORKER_MAX_STEPS`（默认 40）；max output 20k；最多 3 workers。Lead 保留自主决策（可直接构建也可委派 worker），不再强制“新应用必须委派”；预算耗尽时错误会明确给出步数与配置项。
 - **直接改 vs 委派是策略判断，不是硬编码**：Milo 拥有完整 builder 工具，是否自己改由 prompt 决策表 + 模型判断；新应用默认走 worker，极小的单表应用才建议直接建；模糊请求应先问一句（当前为 prompt 约束，未做强制）。
 - **工作区限制**：staging workspace 存在进程内存（单实例 Railway）；服务重启或 run 结束会丢弃未提交改动；暂不支持跨 run 草稿。

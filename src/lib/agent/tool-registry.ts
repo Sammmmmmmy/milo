@@ -48,11 +48,13 @@ export const LEAD_TOOL_NAMES = [
   "check_app",
   "commit_version",
   "query_app_data",
+  "plan_stage",
+  "qa_stage",
   "spawn_worker",
 ] as const;
 
 export type LeadToolName = (typeof LEAD_TOOL_NAMES)[number];
-export type ToolName = WorkerToolName | "spawn_worker";
+export type ToolName = WorkerToolName | "plan_stage" | "qa_stage" | "spawn_worker";
 
 export const TOOL_REGISTRY: Record<ToolName, ToolMeta> = {
   read_project_state: {
@@ -129,6 +131,18 @@ export const TOOL_REGISTRY: Record<ToolName, ToolMeta> = {
     capability: "data",
     label: "Query app data",
     description: "read rows from the app's own persisted tables (read-only)",
+  },
+  plan_stage: {
+    capability: null,
+    label: "Plan stage",
+    description:
+      "run the independent requirements-analysis/solution-design stage; returns a spec artifact for the request (optional, chosen by the Lead for new apps or ambiguous/substantial changes)",
+  },
+  qa_stage: {
+    capability: null,
+    label: "QA stage",
+    description:
+      "run the independent QA stage (DeepSeek quality, restricted tools): adds app/tests/qa-*.test.js and e2e/qa-*.json, runs check_app, returns pass/fail findings and auto-commits QA tests on pass; may be targeted (bug fix) or full (new app)",
   },
   spawn_worker: {
     capability: null,

@@ -112,7 +112,7 @@ Postgres（Neon）
 | `app` | `write_file`、`edit_file`、`delete_file`、`check_app`、`commit_version` |
 | `data` | `query_app_data` |
 
-工具白名单唯一来源 `src/lib/agent/tool-registry.ts`；prompt、worker `requiredTools`、UI 标签均由 registry 派生；worker 永不包含 `spawn_worker`。`pnpm test:allowlist` 断言：Milo 15、worker 14、read=6、read+app=11、全能力=14、worker 无 `spawn_worker`。
+工具白名单唯一来源 `src/lib/agent/tool-registry.ts`；prompt、worker `requiredTools`、UI 标签均由 registry 派生；worker 永不包含 `spawn_worker`。`pnpm test:allowlist` 断言：Milo 17、worker 14、read=6、read+app=11、全能力=14、worker 无 `spawn_worker`。
 
 **工作区与文件工具（参考 Cline / Claude Code / Dyad / Aider）**
 
@@ -257,10 +257,10 @@ generated-project/
 
 ### 3.3.2 独立 QA Agent（自动编排，适用于任意应用，2048 只是一个 case）
 
-**定位**：QA 是独立 Agent + 平台自动阶段，不是 Lead 可选动作，也不是 builder 自测。
+**定位**：QA 是独立 Agent + 可被 Lead 通过 `qa_stage` 动态调用的 Stage 工具；不是 builder 自测。
 
 **自动流程**
-1. 本 run 只要产生/更新了版本（Lead 直接改 / builder 提交都算），平台自动进入 QA Stage；
+1. Lead 通过 `qa_stage(scope/focus/acceptance)` 调用独立 QA Stage（新应用 full；bug 修复 targeted）；平台不写死顺序；若产生新版本但未跑 QA，最终回复会被标记未验证；
 2. QA 拿到**原始用户请求原文** + 当前项目（不依赖 builder 摘要），用独立上下文/角色/工具（DeepSeek quality）；
 3. QA 只能：读项目/工作区；写 `app/tests/qa-*.test.js`（纯逻辑单测）与 `app/tests/e2e/qa-*.json`（通用 E2E 场景）；跑 `check_app`；**不能改业务源码、schema、删/弱化测试、提交**（工具级限制，非仅 prompt）；
 4. `check_app` 对 QA 产物执行：单测（builder + QA）+ E2E 场景（jsdom + mock SDK）+ 专项验收（2048 方向/持久化）+ 运行时冒烟；
@@ -270,7 +270,7 @@ generated-project/
 **E2E 场景（通用，不限 2048）**
 - JSON DSL：`fill`（placeholder/label/aria/name/selector）、`click`（text/selector/nth）、`press`、`expectText`、`expectNoText`、`reload`、`wait`；`check_app` 用 jsdom + mock SDK 执行（含模拟刷新）；
 - 同一场景可用真实 Chrome + 真实 API/DB 回放（`scripts/qa-e2e-scenarios.mjs` / `pnpm test:qa-hidden`）；
-- 本地验证：待办应用改标题 → Lead 提交 v3 → 自动 QA 生成 `qa-title.test.js` + `qa-title.json`（+ `qa-todoLogic.test.js`）→ check_app 通过 → 自动提交 v4（19 文件）→ 真实浏览器回放 `qa-title.json` PASS；QA 报告列出从原始需求推导的验收标准。
+- 本地验证（动态 Stage 工具）：新应用——Lead 自己调 `plan_stage → 构建 worker → qa_stage(full)`（无硬编码钩子），QA 自动提交 v2；下一轮 bug 修复——Lead 跳过 plan，诊断后直接修改+补测试，未调 qa_stage 时平台在最终回复标记“未独立 QA 验证”，Workflow 显示 `qa skipped → finalize`；另一次改标题——Plan→Build v5→QA→v6→Finalize，QA 生成 5 个验收产物；真实浏览器回放 QA 场景 PASS。
 
 **隐藏回归集（为什么"不可见"）**
 - "不可见"= 对 Builder/QA Agent 不可见（不在 workspace/项目/prompt 中），**不是对用户/evaluator 保密**；存放在平台仓库 `qa/hidden/` 与平台门禁，用户/evaluator/CI 可见可审；
@@ -333,7 +333,7 @@ generated-project/
 - **项目内 API 层（app 根布局）**：每个新项目自动带 `app/src/api/request.js`、`api.md`、`openapi.json`、`schema.json`；不再有 `frontend/`、`server/`；代码面板从 `app/` 直接开始、不显示项目名根节点、不加平台标签；旧 `app/frontend` 与根布局项目保持兼容。
 - **版本/发布分离**：`commit_version` 只保存版本；UI「发布」更新公开页；已验证新 2048 / 电影节 v1、旧项目多版本与回滚。发布与状态刷新带自动重试（网络错误/502–504，最多 4 次退避）和明确提示，避免 Railway 重启/短时断连时只显示裸 “Failed to fetch”。
 - **完整闭环**：需求 → Milo 判断 → 直接编辑或委派 → 工作区 → 校验/构建 → 版本 → 回滚 → 发布 → 公开页。
-- **Agent 协作**：Milo 15 工具、worker 14 工具、白名单单一来源并有测试；只读并行、写者串行；过程旁白、真实时间线、工作流结束节点、自动跟随。
+- **Agent 协作**：Milo 17 工具、worker 14 工具、白名单单一来源并有测试；只读并行、写者串行；过程旁白、真实时间线、工作流结束节点、自动跟随。
 - **其他能力**：图片对话、中英文界面、虚拟 Code 视图、Data 面板、Markdown 表格、响应式小屏适配、sandbox 表单事件修复。
 
 ### 4.2 未实现项与已知限制
@@ -341,7 +341,7 @@ generated-project/
 - **工作区在进程内存**：单实例 Railway；服务重启会丢失未提交改动；运行结束未提交改动丢弃；暂不支持跨 run 的未提交草稿。
 - **无 shell / 任意依赖**：只支持 React / react-dom 与本地模块；不支持其他 npm 包、Tailwind、外部资源、自定义 Node 后端；服务端是平台注册式 App API + Data API；项目内 `src/api/` 是接口层，不是独立服务。
 - **旧 HTML 项目**：可查看/回滚/发布；编辑需在 workspace 重建为 React 项目；不能直接改旧 HTML。
-- **自动检验的边界**：现有“生成项目单测（builder 自写）+ 2048 固定棋盘方向验收 + 2048 持久化验收（延迟/快速输入/刷新/单行）+ jsdom 冒烟 + 2048 浏览器 E2E 回归脚本（`pnpm test:e2e`）”；**尚无独立 QA Agent、完整 Playwright E2E/CI**；持久化验收仅覆盖 2048 最高分，待办 CRUD/回滚等语义尚未纳入自动门禁；测试与验收不能证明所有业务逻辑正确。`pnpm lint` 有既有错误；尚无重试/取消/流式输出。
+- **自动检验的边界**：现有“Plan/QA Stage 工具（动态调用）+ 生成项目单测 + 2048 方向/持久化验收 + QA E2E 场景 + jsdom 冒烟 + 真实浏览器隐藏回归 + 2048 E2E”；未运行 `qa_stage` 的新版本只标记未验证、不阻断；QA 仍为同提供方 DeepSeek；E2E DSL 不覆盖拖拽/画布/登录/路由/回滚全链路；隐藏集仅 todo + 平台 2048 门禁；测试与验收不能证明所有业务逻辑正确。`pnpm lint` 有既有错误；尚无重试/取消/流式输出。
 - **无多用户 / 权限 / 限流 / 成本上限**：任何获取构建台地址的用户均可触发模型调用和修改项目。
 - **Agent 路由依赖模型判断**：直接执行 vs 委派由 prompt 决策表与模型判断；worker 数量/拆分不完全确定；“意图不明确先澄清”未强制。
 - **并发与拓扑**：只读可并行；writer 串行，无并行写/乐观锁/冲突回滚；工作流是执行拓扑，非严格创建父子图；实时并行组变化时已有节点可能不重新居中。
@@ -353,7 +353,7 @@ generated-project/
 
 ## 5. 关键验证
 
-- **工程**：`pnpm build`、`tsc --noEmit`、`pnpm test:allowlist` 通过（Milo 15、worker 14；read=6、read+app=11、全能力=14；worker 无 `spawn_worker`）。
+- **工程**：`pnpm build`、`tsc --noEmit`、`pnpm test:allowlist` 通过（Milo 17、worker 14；read=6、read+app=11、全能力=14；worker 无 `spawn_worker`）。
 - **2048 重建验收（自动检验上线后，app 根布局）**：在最新部署后线上新建「2048 · 自动检验验收」，`app/` 下 16 个真实文件，无 `frontend/`/`server/`；v1 由 worker 生成并**通过 check_app 的构建 + 运行时冒烟**（无方向键崩溃），随后实测发现最高分持久化问题并在线修复到 v4：
   - v2：加载从 `created_at:asc` 改为 `score:desc`，最高分不再取旧行；row id 改 ref + 串行写，避免重复 create；
   - v3：`performMove` 改用 ref 保存最新 `board/score/bestScore/gameOver`，解决快速连按读到闭包旧值（内存 536 / 数据库 276）；
@@ -373,7 +373,11 @@ generated-project/
   - 持久化验收（模拟延迟 + 40 次快速方向键 + 刷新）：线上新 2048 v1（3 行）被准确拦截并给出“必须单行”错误；旧 2048 v4 与本地 2048 v1 通过；线上 v1 按提示修复为 v2 后通过并发布。最终实测快速连按 70 次最高分 780，刷新 780，`best_score` 仅 1 行，实际请求 `GET + PATCH` 同一 id；无运行时报错；代码树 `app/tests/gameLogic.test.js` 可见。
   - 真实浏览器 E2E 回归 `pnpm test:e2e`：Puppeteer + 真实 API/DB，实测 2048 初始 780 → 快速连按 → 刷新 780 → DB 仅 1 行 780，PASS。
   - 尚未覆盖：独立 QA Agent、待办 CRUD/回滚/发布页的浏览器 E2E/CI；单测为 builder 自写；持久化验收目前只覆盖 2048 最高分。
-- **Plan / 动态工作流**：本地待办改标题 run 完整走通 Plan→Build(v5)→QA(新增 5 个验收产物并自动提交 v6)→Finalize；`workflow_stage` 事件与 Workflow 视图阶段条已接入（截图 `final-workflow-stages.png`）；纯问答/无改动时会正确显示 Plan/Build 跳过；QA 失败→Fix→QA 路径已实现（最多 1 次修复/2 轮 QA）。仍缺独立 stage 持久化与阶段级超时/取消。
+- **动态 Stage 工具 / Guardrail / 工作流**：
+  - 新应用（本地待办）：Lead 调用 `plan_stage` → 构建 worker → `qa_stage(full)` → QA 自动提交 v2；无自动 Plan/QA 前后钩子；Workflow 阶段条显示需求分析/独立 QA/收尾；QA 产出 2 个验收产物；
+  - 下一轮 bug 修复：Lead 未调 plan，直接读码→修复→补测试→commit v3；未调 qa_stage，平台 Guardrail 在最终回复标记“未独立 QA 验证”，Workflow 显示 `qa skipped → finalize`（Lead 不再被强制走固定流程）；
+  - 改标题 run：`plan_stage → build(v5) → qa_stage(R1) → v6 → finalize`，QA 生成 5 个验收产物；真实浏览器回放 QA 场景 PASS；隐藏 todo 回归 PASS。
+  - 仍缺：独立 stage 状态机/阶段级超时取消；QA 跳过时是否要更强门禁（当前仅标记未验证，不阻断）；跨模型 QA。
 - **独立 QA Agent / E2E / 隐藏回归**：
   - 自动编排：本地待办改标题 run——Lead 提交 v3 → 自动 QA 阶段（独立 worker，DeepSeek quality）生成 3 个独立验收文件（`qa-title.test.js`、`qa-todoLogic.test.js`、`e2e/qa-title.json`）→ check_app（单测+E2E场景+冒烟）通过 → 平台自动提交 v4（19 文件）→ 最终回复附 QA 总结。
   - E2E 场景：jsdom+mock 执行待办「添加→刷新→标记完成→删除」PASS；故意错误断言 FAIL；真实 Chrome + 真实 API/DB 回放 QA 的 `qa-title.json` PASS；隐藏 `qa/hidden/todo-crud.json` 真实浏览器流程 PASS（含 DB 0 行断言）。

@@ -61,9 +61,13 @@ assert.deepEqual([...LEAD_TOOL_NAMES], [
   "check_app",
   "commit_version",
   "query_app_data",
+  "plan_stage",
+  "qa_stage",
   "spawn_worker",
 ]);
 assert.ok(LEAD_TOOL_NAMES.includes("query_app_data"), "Milo has read-only data access");
+assert.ok(LEAD_TOOL_NAMES.includes("plan_stage"), "Milo can choose the planning stage");
+assert.ok(LEAD_TOOL_NAMES.includes("qa_stage"), "Milo can choose the independent QA stage");
 assert.ok(LEAD_TOOL_NAMES.includes("save_artifact"), "Milo can write artifacts for workers");
 assert.ok(!(LEAD_TOOL_NAMES as readonly string[]).includes("not_a_real_tool"));
 assert.equal(new Set(LEAD_TOOL_NAMES).size, LEAD_TOOL_NAMES.length, "no duplicate lead tools");
@@ -75,8 +79,8 @@ assert.equal(isWorkerToolName("write_file"), true);
 assert.equal(isWorkerToolName("write_app" as never), false);
 assert.equal(isWorkerToolName("spawn_worker"), false);
 assert.equal(WORKER_TOOL_NAMES.length, 14);
-assert.equal(LEAD_TOOL_NAMES.length, 15);
-assert.equal(Object.keys(TOOL_REGISTRY).length, 15);
+assert.equal(LEAD_TOOL_NAMES.length, 17);
+assert.equal(Object.keys(TOOL_REGISTRY).length, 17);
 for (const capability of ["write_file", "edit_file", "delete_file", "check_app", "commit_version"]) {
   assert.ok(toolsForCapabilities(["app"]).includes(capability as never), `${capability} must be app-scoped`);
 }

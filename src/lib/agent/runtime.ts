@@ -310,9 +310,8 @@ function buildLeadInstructions(input: {
   project: Project;
   currentVersion: Version | null;
   language: "en" | "zh";
-  plan?: { id: string; content: string } | null;
 }): string {
-  const { project, currentVersion, language, plan } = input;
+  const { project, currentVersion, language } = input;
   const schemaJson = JSON.stringify(project.schemaSnapshot, null, 2);
   return `You are Milo, the main conversation agent for Milo, an app-building platform.
 
@@ -321,16 +320,7 @@ Preferred user-facing language: ${languageName(language)}. Write every user-faci
 Users can attach images to chat messages; attached images are part of the conversation. Inspect them directly when they are relevant, and pass visual requirements to workers in the brief.
 
 You are a player-coach: you can do the work yourself and you can delegate to workers. You own the final reply and the version. You have up to ${LEAD_STEP_BUDGET} model steps in this run (configured by MILO_LEAD_MAX_STEPS); a worker gets its own budget of up to ${WORKER_STEP_BUDGET} steps. Choose direct work or delegation based on what will finish reliably within budget — do not run out of steps with the work uncommitted.
-${
-    plan
-      ? `A Requirements Analysis & Solution Design stage already ran before you. Artifact: ${plan.id}. Follow its scope, data model, interactions and acceptance criteria; pass the relevant acceptance criteria to workers and do not silently drop requirements. If implementation reality conflicts with the plan, state the adaptation briefly.
-<requirements_plan>
-${plan.content}
-</requirements_plan>
-
-`
-      : ""
-  }You have these tools:
+You have these tools:
 ${describeTools(LEAD_TOOL_NAMES)}
 
 ${WORKSPACE_RULES}
@@ -354,7 +344,15 @@ How to choose between working directly and delegating:
   * multiple independent workstreams (for example visual redesign + localization, inspect + fix, plan + build); read-only investigations can run in parallel when spawned together;
   * whenever a separate planning or audit artifact would help.
 - Do not delegate a small edit you can do yourself; do not do a large build yourself when a focused worker would do better.
-- Independent QA is AUTOMATIC and orchestrated by the platform (applies to ANY app type — 2048 is only one case): after any version is committed in this run, a separate QA agent runs automatically with its own context and restricted tools. It derives acceptance tests from the original user request, may only add app/tests/qa-*.test.js and app/tests/e2e/qa-*.json, and runs check_app (which executes unit tests + E2E scenarios + platform gates); it cannot edit app source or commit. Do not spawn a QA worker yourself. If QA fails, the platform sends you its findings in a follow-up turn; fix the app (or delegate to a builder with the findings), keep the QA tests intact (never delete/weaken them), run check_app and commit_version; QA then re-runs automatically. If QA passes, the platform commits the QA tests and appends the QA result to your reply.
+- Dynamic stage tools (you choose per turn — do NOT blindly run a fixed Plan→Build→QA sequence):
+  * plan_stage — requirements analysis & solution design (optional). Call it before coding for a new app, or when a change is ambiguous/substantial; skip it for a targeted bug fix unless requirements are unclear. It saves a spec artifact with acceptance criteria; pass key criteria to workers and to qa_stage (plan_artifact_id).
+  * qa_stage — independent QA (separate agent, restricted tools: only adds app/tests/qa-*.test.js and app/tests/e2e/qa-*.json; cannot edit app source/delete tests/commit). Use scope "full" for a new app/substantive change and "targeted" with focus/acceptance for a bug fix or small change. It runs check_app (unit tests + QA E2E + platform gates); on pass the platform commits the QA tests automatically; on failure it returns concrete errors — fix the app (or delegate), never delete/weaken QA tests, then call qa_stage again. Never claim "QA passed/verified" unless qa_stage returned ok.
+  * Playbooks by intent:
+    - New app / major feature: plan_stage → build (direct or workers) → qa_stage(full) → commit_version → finalize.
+    - Follow-up bug fix / iteration: diagnose (read/search/reproduce using conversation, current app, prior Plan/QA artifacts and user report) → fix (direct or worker) → qa_stage(targeted, focus on the reported bug + regression-sensitive paths) → commit_version → finalize. Do NOT force a full Plan/Build rebuild; reuse prior artifacts and QA tests. A behavior bug fix/feature should normally call qa_stage(targeted); skipping QA is only acceptable for purely cosmetic changes (the platform will mark the version as not independently QA-verified).
+    - Pure question / publish failure / rollback guidance: answer or act with read tools; no plan_stage/qa_stage unless code changes.
+    - Tiny copy/label tweak: direct edit → check_app → commit_version; qa_stage optional (the platform will mark the version unverified if skipped).
+  * Guardrails (platform-enforced, not suggestions): commit_version always runs build/tests/platform acceptance/smoke; QA tests cannot be weakened; if a new version is produced without a passing qa_stage, the final reply is automatically marked as not independently QA-verified; QA stage may not edit app source or commit.
 - If it is unclear whether the user wants a question answered or a change made, ask one short clarifying question before acting.
 - When you call spawn_worker, include a short user-facing reason: why this task needs a worker (for example "needs schema changes", "large build", "deep audit", "independent investigation"). It is shown next to the delegation line.
 - Parallel read-only work: when you need several independent investigations or audits that do not change the app or schema, spawn those read-only workers in the same step (multiple spawn_worker calls together). The runtime runs independent tool calls concurrently. Writer workers (app/schema), your own workspace writes and commit_version/commit_schema calls are serialized as single writer. Never exceed 3 active workers.
@@ -440,7 +438,7 @@ function buildWorkerInstructions(input: {
   Steps run top-to-bottom; use real button/label/placeholder text from the generated UI. Example todo flow: fill label/placeholder -> click add -> expectText item -> click item/toggle -> reload -> expectText persisted item. Keep steps deterministic (no random data assertions beyond presence).
 - Do NOT edit app source or tests to make QA tests pass; only report failures. If a test fails because the app is wrong, report the exact assertion; if your own test is wrong, fix the QA test.
 - Run check_app. It runs all unit tests (builder's + yours), E2E scenarios, plus applicable platform acceptance/smoke gates. If something fails, report the exact failure clearly in your summary; do NOT hide it.
-- Do NOT call commit_version or commit_schema. This is an automatically orchestrated QA stage: the platform commits your QA tests automatically if they pass; if they fail, the Lead/fixer is asked to fix the app and you will be run again.
+- Do NOT call commit_version or commit_schema. You are invoked through the Lead's qa_stage tool: the platform commits your QA tests automatically if they pass; if they fail, the Lead is expected to fix the app and call qa_stage again.
 - In your final reply: list the acceptance criteria you derived from the request, the QA unit tests and E2E scenario files you added, check_app result, and any unresolved risks/failures (including flows you could not cover).`
       : "";
   const originalRequestBlock = originalRequest
@@ -950,8 +948,10 @@ async function runPlanStage(input: {
   currentVersion: Version | null;
   language: "en" | "zh";
   originalRequest: string;
+  focus?: string;
+  constraints?: string;
 }): Promise<{ id: string; content: string }> {
-  const { projectId, runId, emit, project, currentVersion, language, originalRequest } = input;
+  const { projectId, runId, emit, project, currentVersion, language, originalRequest, focus, constraints } = input;
   const provider = getProvider();
   const roleTitle = "需求分析与方案";
   const spec: WorkerSpec = {
@@ -963,7 +963,6 @@ async function runPlanStage(input: {
   const taskId = await createTask({
     runId,
     projectId,
-    taskIndex: 0,
     roleTitle,
     capabilities: spec.capabilities,
     workerSpec: spec,
@@ -987,7 +986,11 @@ async function runPlanStage(input: {
         : "Existing app: none (new project).",
       `Current schema:\n${JSON.stringify(project.schemaSnapshot, null, 2)}`,
       `User request (verbatim):\n<user_request>\n${originalRequest}\n</user_request>`,
-    ].join("\n\n");
+      focus ? `Focus for this plan: ${focus}` : "",
+      constraints ? `Additional constraints: ${constraints}` : "",
+    ]
+      .filter(Boolean)
+      .join("\n\n");
     const result = await generateText({
       model: provider(workerModelId("quality")),
       system: PLAN_SYSTEM_PROMPT,
@@ -1068,10 +1071,15 @@ async function runIndependentQaStage(input: {
   language: "en" | "zh";
   originalRequest: string;
   planText?: string;
-  round: number;
+  scope?: "full" | "targeted";
+  focus?: string;
+  acceptance?: string;
+  round?: number;
   emit: AgentEventEmitter;
 }): Promise<QaStageResult> {
-  const { projectId, runId, language, originalRequest, planText, round, emit } = input;
+  const { projectId, runId, language, originalRequest, planText, scope, focus, acceptance } = input;
+  const round = input.round ?? 1;
+  const { emit } = input;
   const provider = getProvider();
   const project = await getProject(projectId);
   const currentVersion = await getCurrentVersion(projectId);
@@ -1083,7 +1091,8 @@ async function runIndependentQaStage(input: {
     objective:
       "Independently derive acceptance tests from the original user request and add them under app/tests/qa-*.test.js, then run check_app. Do not edit app source, existing tests or schema; do not commit.",
     instructions:
-      "You are the independent QA stage. Derive acceptance criteria directly from the original user request (provided verbatim below), not only from the builder's files/tests. Add independent tests under app/tests/qa-*.test.js. Run check_app. If the app is wrong, report the exact failures; do not modify app source or weaken tests.",
+      `You are the independent QA stage. Derive acceptance criteria directly from the original user request (provided verbatim below), not only from the builder's files/tests. Add independent tests under app/tests/qa-*.test.js and/or E2E scenarios under app/tests/e2e/qa-*.json. Run check_app. If the app is wrong, report the exact failures; do not modify app source or weaken tests.
+QA scope: ${scope ?? "full"}.${focus ? ` Focus for this QA round: ${focus}` : ""}${acceptance ? ` Additional acceptance criteria to cover: ${acceptance}` : ""}${scope === "targeted" ? " This is a targeted QA round for a change/bug fix: focus on the changed behavior and regression-sensitive paths rather than re-testing the whole app." : " This is a full QA round: cover the request requirements broadly."}`,
     capabilities: ["read", "app"],
     includeCurrentApp: true,
     modelProfile: "quality",
@@ -1092,7 +1101,6 @@ async function runIndependentQaStage(input: {
   const taskId = await createTask({
     runId,
     projectId,
-    taskIndex: 90 + round,
     roleTitle: spec.roleTitle,
     capabilities: spec.capabilities,
     workerSpec: spec,
@@ -1257,23 +1265,6 @@ export async function executeAgentRun(
     })();
 
     let workersStarted = 0;
-    let plan: { id: string; content: string } | null = null;
-    if (shouldRunPlanStage(currentVersion, latestUserRequest || userMessage)) {
-      plan = await runPlanStage({
-        projectId,
-        runId,
-        emit,
-        project,
-        currentVersion,
-        language,
-        originalRequest: latestUserRequest || userMessage,
-      });
-      // Reserve taskIndex 0 for the Plan stage so workers use 1..N.
-      workersStarted = 1;
-    } else {
-      await emit({ type: "workflow_stage", stage: "plan", status: "skipped", detail: "No build/change intent (question or tiny read-only request)" });
-    }
-    await emit({ type: "workflow_stage", stage: "build", status: "started" });
 
     const spawnWorker = tool({
       description:
@@ -1498,6 +1489,85 @@ export async function executeAgentRun(
       },
     });
 
+    const planTextRef: { value: string } = { value: "" };
+    const qaState: { runs: number; last: QaStageResult | null } = { runs: 0, last: null };
+
+    const planStageTool = tool({
+      description:
+        "Run the independent requirements-analysis & solution-design stage. Use for a new app or ambiguous/substantial change (optional — skip for a targeted bug fix unless requirements are unclear). Saves a spec artifact (scope, assumptions, data model, interactions, testable acceptance criteria, test plan, risks) and returns its id/summary. Pass the artifact/content to QA via qa_stage.",
+      inputSchema: z.object({
+        focus: z.string().max(600).optional(),
+        constraints: z.string().max(1200).optional(),
+      }),
+      execute: async ({ focus, constraints }) => {
+        try {
+          const freshCurrent = await getCurrentVersion(projectId);
+          const plan = await runPlanStage({
+            projectId,
+            runId,
+            emit,
+            project,
+            currentVersion: freshCurrent,
+            language,
+            originalRequest: latestUserRequest || userMessage,
+            focus,
+            constraints,
+          });
+          planTextRef.value = plan.content;
+          return {
+            ok: true,
+            artifactId: plan.id,
+            summary: plan.content.slice(0, 1200),
+            note: "Plan saved as a spec artifact. QA will use it automatically; mention its acceptance criteria in your brief to workers.",
+          };
+        } catch (error) {
+          return { ok: false, error: error instanceof Error ? error.message : String(error) };
+        }
+      },
+    });
+
+    const qaStageTool = tool({
+      description:
+        "Run the independent QA stage (separate agent, restricted tools: only app/tests/qa-*.test.js and app/tests/e2e/qa-*.json, no app source edits, no commit). Use scope 'full' for a new app/substantive change and 'targeted' for a bug fix or small change (pass focus/acceptance). It runs check_app (unit tests + QA E2E scenarios + platform acceptance + smoke); on pass the platform automatically commits the QA tests; on failure it returns concrete errors — fix the app (do not delete/weaken QA tests) and call qa_stage again. Never claim QA passed unless this returns ok.",
+      inputSchema: z.object({
+        scope: z.enum(["full", "targeted"]).optional(),
+        focus: z.string().max(600).optional(),
+        acceptance: z.string().max(2000).optional(),
+        plan_artifact_id: z.string().max(120).optional(),
+      }),
+      execute: async ({ scope, focus, acceptance, plan_artifact_id }) => {
+        qaState.runs += 1;
+        let planText = planTextRef.value;
+        if (plan_artifact_id) {
+          const artifact = await getArtifact(projectId, plan_artifact_id);
+          if (artifact?.content) planText = artifact.content;
+        }
+        const qa = await runIndependentQaStage({
+          projectId,
+          runId,
+          language,
+          originalRequest: latestUserRequest || userMessage,
+          planText,
+          scope: scope ?? "full",
+          focus,
+          acceptance,
+          round: qaState.runs,
+          emit,
+        });
+        qaState.last = qa;
+        return {
+          ok: qa.ok,
+          errors: qa.errors,
+          summary: qa.summary.slice(0, 1600),
+          qaFiles: qa.qaFiles,
+          version: qa.version,
+          note: qa.ok
+            ? "Independent QA passed; QA tests are committed (version shown if a new version was created)."
+            : "Independent QA failed. QA tests remain in the workspace; fix the app (or delegate), keep QA tests intact, then run check_app/commit and call qa_stage again.",
+        };
+      },
+    });
+
     const leadToolFactories: Record<LeadToolName, () => Tool> = {
       read_project_state: () => makeReadProjectStateTool(projectId),
       read_artifact: () => makeReadArtifactTool(projectId),
@@ -1513,6 +1583,8 @@ export async function executeAgentRun(
       check_app: () => makeCheckAppTool(projectId),
       commit_version: () => makeCommitVersionTool(projectId, runId, emit, { lock: true }),
       query_app_data: () => makeQueryAppDataTool(projectId),
+      plan_stage: () => planStageTool,
+      qa_stage: () => qaStageTool,
       spawn_worker: () => spawnWorker,
     };
     const leadTools: Record<string, Tool> = {};
@@ -1527,7 +1599,6 @@ export async function executeAgentRun(
         project,
         currentVersion,
         language,
-        plan,
       }),
       tools: leadTools,
       stopWhen: isStepCount(LEAD_STEP_BUDGET),
@@ -1575,62 +1646,29 @@ export async function executeAgentRun(
       );
     }
 
-    // Automatic independent QA stage: runs whenever this run committed a new
-    // version (new app or changes). QA is a separate agent with its own context
-    // and restricted tools; it adds app/tests/qa-*.test.js and runs check_app.
-    // If QA fails, the Lead gets its findings and a fix round; QA then re-runs.
+    // Guardrail (not a fixed stage sequence): the Lead chooses whether/when to
+    // call plan_stage and qa_stage. The platform only enforces evidence honesty:
+    // if this run produced a new version, we never let the final reply claim QA
+    // verification unless qa_stage actually ran and last passed.
     const versionAfterLead = await getCurrentVersion(projectId);
     const buildProducedVersion = Boolean(versionAfterLead && versionAfterLead.id !== runStartVersionId);
-    await emit({
-      type: "workflow_stage",
-      stage: "build",
-      status: buildProducedVersion ? "succeeded" : "skipped",
-      detail: buildProducedVersion
-        ? `version v${versionAfterLead?.number}`
-        : "No new version (answer-only or no changes)",
-    });
-    if (versionAfterLead && versionAfterLead.id !== runStartVersionId) {
-      let qa = await runIndependentQaStage({
-        projectId,
-        runId,
-        language,
-        originalRequest: latestUserRequest || userMessage,
-        planText: plan?.content,
-        round: 1,
-        emit,
-      });
-      if (!qa.ok) {
-        const qaFeedback = `Independent QA stage (automatic, independent agent) failed. QA errors:\n${qa.errors.map((error) => `- ${error}`).join("\n")}\nQA summary:\n${qa.summary || "(no summary)"}\nQA tests remain in the workspace under app/tests/qa-*.test.js. Fix the app or delegate a fix; do NOT delete or weaken any QA/builder tests. Run check_app and commit_version when fixed; QA will re-run automatically.`;
-        const fixMessages: ModelMessage[] = [
-          ...leadMessages,
-          { role: "assistant", content: finalText },
-          { role: "user", content: qaFeedback },
-        ];
-        await emit({ type: "workflow_stage", stage: "fix", status: "started", round: 1 });
-        const fixResult = await lead.generate({ messages: fixMessages });
-        finalResult = fixResult;
-        finalText = fixResult.text?.trim() || finalText;
-        await emit({ type: "workflow_stage", stage: "fix", status: "succeeded", round: 1 });
-        qa = await runIndependentQaStage({
-          projectId,
-          runId,
-          language,
-          originalRequest: latestUserRequest || userMessage,
-          planText: plan?.content,
-          round: 2,
-          emit,
+    if (buildProducedVersion) {
+      if (qaState.runs === 0) {
+        await emit({
+          type: "workflow_stage",
+          stage: "qa",
+          status: "skipped",
+          detail: "Lead did not call qa_stage for this new version",
         });
+        finalText = `${finalText}\n\n独立 QA：本轮未运行 qa_stage（版本仅通过构建/自动门禁，尚未做独立 QA 验收）。`;
+      } else if (qaState.last && !qaState.last.ok) {
+        finalText = `${finalText}\n\n独立 QA：最后一次 qa_stage 未通过（${qaState.last.errors.slice(0, 2).join("；")}），该版本尚未通过独立 QA。`;
+      } else if (qaState.last?.ok) {
+        const filesNote = qaState.last.qaFiles.length ? `（${qaState.last.qaFiles.join("、")}）` : "";
+        finalText = `${finalText}\n\n独立 QA：已通过 qa_stage，新增验收产物${filesNote}${qaState.last.version ? `，已提交版本 v${qaState.last.version.number}` : ""}。`;
       }
-      if (qa.ok) {
-        const filesNote = qa.qaFiles.length ? `（${qa.qaFiles.join("、")}）` : "";
-        finalText = `${finalText}\n\n独立 QA 验收：独立 QA Agent 已从原始需求补充验收测试${filesNote}，并通过 check_app / 自动验收${
-          qa.version ? `（已提交版本 v${qa.version.number}）` : ""
-        }。`;
-      } else {
-        throw new Error(
-          `Independent QA acceptance failed after a fix round: ${qa.errors.slice(0, 3).join(" | ") || "unknown QA failure"}`,
-        );
-      }
+    } else if (qaState.last?.ok) {
+      finalText = `${finalText}\n\n独立 QA：已运行并通过。`;
     }
 
     await emit({ type: "workflow_stage", stage: "finalize", status: "started" });
