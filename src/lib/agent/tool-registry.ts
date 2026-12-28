@@ -117,13 +117,13 @@ export const TOOL_REGISTRY: Record<ToolName, ToolMeta> = {
     capability: "app",
     label: "Check app",
     description:
-      "dry-run validation, esbuild build, generated project unit tests, 2048 direction acceptance and headless runtime smoke test; returns errors without creating a version",
+      "dry-run validation, esbuild build, generated project unit tests, 2048 direction + persistence acceptance and headless runtime smoke test; returns errors without creating a version",
   },
   commit_version: {
     capability: "app",
     label: "Commit version",
     description:
-      "validate, build, run generated unit tests + direction acceptance + runtime smoke, and commit the workspace as an immutable version (does not publish the public link)",
+      "validate, build, run generated unit tests + direction/persistence acceptance + runtime smoke, and commit the workspace as an immutable version (does not publish the public link)",
   },
   query_app_data: {
     capability: "data",

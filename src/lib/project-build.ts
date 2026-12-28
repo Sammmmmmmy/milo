@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { validateSourceCode } from "./app-validation";
 import { checkGameDirections } from "./game-direction-check";
+import { check2048Persistence } from "./persistence-acceptance";
 import { isProjectTestFile, runProjectTests } from "./project-tests";
 import { smokeTestApp } from "./runtime-smoke";
 import {
@@ -393,6 +394,14 @@ export async function validateAndBuildProject(
     // movement function (right must move right; down must move down).
     const directionErrors = await checkGameDirections(workDir, relFiles, rootLabel);
     if (directionErrors.length) return { ok: false, errors: directionErrors };
+
+    // 2b) Independent persistence acceptance for 2048 best-score apps:
+    // simulated network latency + rapid input + simulated refresh, asserting a
+    // single score row, UI == persisted max, and no regression on refresh.
+    if (options?.schema) {
+      const persistenceErrors = await check2048Persistence(html, options.schema, Object.values(relFiles).join("\n"));
+      if (persistenceErrors.length) return { ok: false, errors: persistenceErrors };
+    }
 
     // 3) Runtime smoke test: mount in a headless DOM with a mock SDK and exercise
     // keyboard + safe button interactions. Catches runtime crashes that esbuild

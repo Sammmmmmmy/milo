@@ -19,6 +19,17 @@ export type RuntimeSmokeResult = {
 
 type Row = Record<string, unknown>;
 
+export type MockSdkState = {
+  stores: Map<string, Row[]>;
+  sequence: number;
+};
+
+export function createMockSdkState(schema: SchemaSnapshot): MockSdkState {
+  const stores = new Map<string, Row[]>();
+  for (const table of schema.tables) stores.set(table.name, []);
+  return { stores, sequence: 0 };
+}
+
 function clone<T>(value: T): T {
   return JSON.parse(JSON.stringify(value)) as T;
 }
@@ -28,11 +39,16 @@ function whereMatches(row: Row, where: unknown): boolean {
   return Object.entries(where as Row).every(([key, value]) => row[key] === value);
 }
 
-function createMockSdk(schema: SchemaSnapshot) {
-  const stores = new Map<string, Row[]>();
-  let sequence = 0;
+export function createMockSdk(
+  schema: SchemaSnapshot,
+  options?: { state?: MockSdkState; latencyMs?: number; visitorId?: string },
+) {
+  const state = options?.state ?? createMockSdkState(schema);
+  const stores = state.stores;
+  const latencyMs = options?.latencyMs ?? 0;
+  const wait = () => (latencyMs > 0 ? new Promise<void>((resolve) => setTimeout(resolve, latencyMs)) : Promise.resolve());
   const tableNames = schema.tables.map((table) => table.name);
-  for (const table of tableNames) stores.set(table, []);
+  for (const table of tableNames) if (!stores.has(table)) stores.set(table, []);
 
   const getStore = (table: string): Row[] => {
     if (!stores.has(table)) stores.set(table, []);
@@ -71,31 +87,36 @@ function createMockSdk(schema: SchemaSnapshot) {
   for (const table of tableNames) {
     api[table] = {
       list: async (options?: unknown) => {
+        await wait();
         const opts = (options && typeof options === "object" ? options : {}) as Row;
         return clone(slice(sorted(matches(table, opts.where), opts), opts));
       },
       get: async (id: unknown) => {
+        await wait();
         const row = getStore(table).find((item) => item.id === id);
         return row ? clone(row) : null;
       },
       create: async (input: unknown) => {
+        await wait();
         const row = (input && typeof input === "object" ? input : {}) as Row;
-        sequence += 1;
+        state.sequence += 1;
         const created: Row = {
           ...clone(row),
-          id: `smoke-${sequence}`,
+          id: `smoke-${state.sequence}`,
           created_at: new Date().toISOString(),
         };
         getStore(table).push(created);
         return clone(created);
       },
       update: async (id: unknown, patch: unknown) => {
+        await wait();
         const row = getStore(table).find((item) => item.id === id);
         if (!row) return null;
         Object.assign(row, clone(patch && typeof patch === "object" ? patch : {}));
         return clone(row);
       },
       delete: async (id: unknown) => {
+        await wait();
         const store = getStore(table);
         const index = store.findIndex((item) => item.id === id);
         if (index < 0) return null;
@@ -103,10 +124,12 @@ function createMockSdk(schema: SchemaSnapshot) {
         return clone(removed);
       },
       count: async (options?: unknown) => {
+        await wait();
         const opts = (options && typeof options === "object" ? options : {}) as Row;
         return matches(table, opts.where).length;
       },
       increment: async (id: unknown, column: unknown, delta: unknown) => {
+        await wait();
         const row = getStore(table).find((item) => item.id === id);
         if (!row || typeof column !== "string") return null;
         const current = typeof row[column] === "number" ? (row[column] as number) : 0;
@@ -129,9 +152,10 @@ function createMockSdk(schema: SchemaSnapshot) {
   };
 
   return {
-    visitorId: "smoke-visitor",
+    visitorId: options?.visitorId ?? "smoke-visitor",
     api,
     db,
+    state,
   };
 }
 
