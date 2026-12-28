@@ -140,9 +140,10 @@ function checkScriptAst(
         if (objectName === "navigator" && propertyName === "sendBeacon") {
           errors.push(`${label} accesses navigator.sendBeacon, which is not allowed.`);
         }
-        if ((objectName === "parent" || objectName === "top") && propertyName) {
-          errors.push(`${label} tries to access the parent frame, which is not allowed.`);
-        }
+        // Note: do NOT flag bare identifiers named "top"/"parent" — local
+        // variables such as `const top = rows[0]` or `topScore` are common.
+        // Access to the parent frame is covered by window.parent / window.top
+        // (and globalThis.parent / globalThis.top) above.
       }
     });
   } catch (error) {
