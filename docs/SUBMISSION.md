@@ -222,6 +222,15 @@ generated-project/
 - 实测：evaluator 复测反馈的 `prj_2f81de09` v1 与 `prj_12a45be7` v1 均被该项准确拦下（right 把方块推到底部）；修复后 v2 全部通过并已发布；其余 4 个 2048 项目固定棋盘四方向均通过；
 - 该验收只覆盖 2048 类方向语义；其他业务语义仍需单测与 E2E。
 
+**持久化验收（2048 最高分，模拟真实延迟 + 刷新）**
+
+- 用带 **250ms 写延迟**的 mock SDK 挂载应用，快速连按 40 次方向键，等待落盘后检查：
+  - `best_score` 只能有 **1 行**（防止快速连按并发 create）；
+  - UI 显示的最高分 == 持久化最大值（防止写队列积压/旧闭包）；
+  - 用同一份状态**重新挂载**（模拟刷新），最高分不回退、加载不新增行（防止按旧行加载）。
+- 失败则不建版本；实测：线上新 2048 v1（3 行、刷新 2442884→?）被拦，旧 2048 v4 与本地 2048 v1 通过；线上 v1 按提示修复为 v2 后通过，并发布。
+- 这层是确定性独立验收，不依赖 builder 自写测试；仍只覆盖 2048 最高分这类单例持久化。
+
 **运行时冒烟**
 
 - jsdom 挂载 + mock SDK + 方向键 + 安全按钮；拦截“能构建但挂载/按键就崩”；边界见 4.2。
@@ -234,9 +243,10 @@ generated-project/
 
 **当前尚未完成（诚实边界）**
 
-- 单测由 builder 自己生成，存在“自证正确”的盲区；独立 QA Agent（从需求另写验收测试）尚未实现；
-- 真实浏览器 E2E + 真实 DB 断言（2048 快速连按/刷新、待办 CRUD/回滚）尚未自动化，目前靠本地/线上手工脚本验证；
-- 线上新 2048（`prj_9a707b34…`）快速连按后显示 444 且刷新保留，但 DB 曾出现 3 行 `best_score`（只保留一行的规则未被门禁覆盖；测试数据已清理成 1 行）。下一步补“持久化验收”与回归。
+- 单测由 builder 自己生成，存在“自证正确”的盲区；**独立 QA Agent（从需求另写验收测试）尚未实现**；
+- 持久化验收目前只覆盖 2048 最高分；待办 CRUD / 回滚后编辑 / 发布页等场景的真实浏览器 E2E 仍未自动化，目前靠本地/线上手工验证；
+- **完整 Playwright E2E + CI 回归尚未实现**；但已有 2048 真实浏览器 E2E 回归脚本 `pnpm test:e2e`（Puppeteer + 真实 API/DB）：快速连按 60 次 → 刷新 → 断言最高分不回退、DB 仅 1 行；实测 PASS（初始 780 → 刷新 780 → 1 行 780）。
+- 现有验证顺序：生成单测 → 固定棋盘方向验收 → 模拟延迟/刷新的持久化验收 → jsdom 冒烟 → 浏览器 E2E（2048）/手工验证（待办/回滚）。下一步：独立 QA Agent + 把待办/回滚/发布页固化进 Playwright CI。
 
 ### 3.4 版本、发布与回滚
 
@@ -293,7 +303,7 @@ generated-project/
 - **工作区在进程内存**：单实例 Railway；服务重启会丢失未提交改动；运行结束未提交改动丢弃；暂不支持跨 run 的未提交草稿。
 - **无 shell / 任意依赖**：只支持 React / react-dom 与本地模块；不支持其他 npm 包、Tailwind、外部资源、自定义 Node 后端；服务端是平台注册式 App API + Data API；项目内 `src/api/` 是接口层，不是独立服务。
 - **旧 HTML 项目**：可查看/回滚/发布；编辑需在 workspace 重建为 React 项目；不能直接改旧 HTML。
-- **自动检验的边界**：现有“生成项目单测（builder 自写）+ 2048 固定棋盘方向验收 + jsdom 冒烟”；**尚无独立 QA Agent、真实浏览器 E2E/CI、真实 DB 断言；持久化/并发规则未纳入门禁**。方向互换已被验收拦截；但线上新 2048 仍出现多次 create（3 行 best_score，刷新显示正确，已清理），说明 builder 自测覆盖不到 React 状态/写入时序。下一步：独立 QA 验收测试 + 持久化验收（快速连按/刷新/单行）+ Playwright 回归。`pnpm lint` 有既有错误；尚无重试/取消/流式输出。
+- **自动检验的边界**：现有“生成项目单测（builder 自写）+ 2048 固定棋盘方向验收 + 2048 持久化验收（延迟/快速输入/刷新/单行）+ jsdom 冒烟 + 2048 浏览器 E2E 回归脚本（`pnpm test:e2e`）”；**尚无独立 QA Agent、完整 Playwright E2E/CI**；持久化验收仅覆盖 2048 最高分，待办 CRUD/回滚等语义尚未纳入自动门禁；测试与验收不能证明所有业务逻辑正确。`pnpm lint` 有既有错误；尚无重试/取消/流式输出。
 - **无多用户 / 权限 / 限流 / 成本上限**：任何获取构建台地址的用户均可触发模型调用和修改项目。
 - **Agent 路由依赖模型判断**：直接执行 vs 委派由 prompt 决策表与模型判断；worker 数量/拆分不完全确定；“意图不明确先澄清”未强制。
 - **并发与拓扑**：只读可并行；writer 串行，无并行写/乐观锁/冲突回滚；工作流是执行拓扑，非严格创建父子图；实时并行组变化时已有节点可能不重新居中。
@@ -314,7 +324,7 @@ generated-project/
   - **教训**：自动冒烟只拦截运行时异常，不验证持久化/并发业务逻辑；v1 虽然通过冒烟，仍需要实测/修复，因此不能承诺“业务逻辑一次零错误”。
 - **2048 直接编辑**：重建验收中 v2–v4 均由线上 Milo 直接 `read_file/edit_file → check_app（含冒烟）→ commit_version` 完成；旧项目上的标题/标签编辑、v1↔v2 回滚与手动发布也保留验证记录。
 - **私人电影节 2026（最新部署后线上新写，app 根布局）**：`app/` 下 14 个真实文件（App、FilmCard、FilmForm、GenreFilter、ConfirmDialog、CSS 等 + `app/src/api/` 4 个）；无 `frontend/`/`server/`；初始《花样年华》（已看 5★）、《星际穿越》（未看）；import `list_films/create_films/update_films/delete_films`；实测 2 部、已看/均分/类型筛选、添加影片、评级、自定义删除确认弹窗与刷新保留（更早的 B 布局版本完成添加/删除流程验证）；测试数据已清理。
-- **平台问题修复**：表单在 sandbox iframe 中因缺 `allow-forms` 被拦截；已为 AppFrame 增加 `allow-forms`，CSP 仍为 `form-action 'none'`；修复后电影节表单添加正常。
+- **平台问题修复**：局部变量 `top` 误判 window.top、Next 动态 import 方向校验模块失败（改 VM 执行 CJS）；表单在 sandbox iframe 中因缺 `allow-forms` 被拦截；已为 AppFrame 增加 `allow-forms`，CSP 仍为 `form-action 'none'`；修复后电影节表单添加正常。
 - **代码面板 / 项目内 API 层**：重建 2048 文件树**顶层直接是 `app/`**（无项目名根节点），`app` → `src` → `api`（`api.md`/`openapi.json`/`request.js`/`schema.json`）、`components`、`App.jsx`、`gameLogic.js`、`styles.css`；`app` 下 `index.html`/`package.json`/`vite.config.js`；没有 `frontend/`、`server/`、没有“平台托管”标签；`request.js` 显示 `list_best_score()` 等函数；`api.md` 按 `Method / Path / Request function / Underlying SDK` 列出注册路由；「导出项目」生成完整项目 zip（16 个文件）；旧根布局项目仍显示 `src/` + `server/`。
 - **自动运行时冒烟检验**：对旧 2048 v1 的构建产物运行 smoke，稳定复现 `Runtime smoke test failed during keyboard interactions: TypeError: Cannot read properties of undefined (reading '0')`（与真实崩溃一致）；修复后的 v2 通过（1 个安全按钮）；电影节 v1 通过（8 个安全按钮）；`validateAndBuildProject` 集成验证 v1 失败、v2 通过；本地/线上 `check_app → commit_version` 实际执行并通过（重建 2048 v1–v4，16 文件；v4 已发布）。冒烟错误会阻止提交，需在本次运行内修复后重试。
 - **生成单测 / 方向验收 / 平台修复**：
@@ -322,7 +332,9 @@ generated-project/
   - 线上（部署后）新生成 `prj_9a707b34…`：15 个文件含 `app/tests/gameLogic.test.js`；v1 通过单测 + 方向验收 + 冒烟后提交并发布；连按 60 次最高分 444、刷新保留；`ArrowRight→right`、`ArrowDown→down` 正确；代码树含 `app/tests/`。
   - evaluator 反馈的 right/down 互换：检查全部带导出 move 的 2048 项目（6 个），仅 `prj_2f81de09` v1 与 `prj_12a45be7` v1 异常；均已在线修复为 v2 并发布，固定棋盘四方向 PASS；其余 4 个 PASS。
   - 平台 bug 修复：`top` 局部变量误报、Next 动态 import 失败（VM CJS 执行）；evaluator 反馈项目/本地/线上三轮验证。
-  - 尚未覆盖：独立 QA Agent、真实浏览器 E2E/DB 回归、持久化单行验收；线上 2048 快速连按出现 3 条 `best_score`（已清理）；单测为 builder 自写。
+  - 持久化验收（模拟延迟 + 40 次快速方向键 + 刷新）：线上新 2048 v1（3 行）被准确拦截并给出“必须单行”错误；旧 2048 v4 与本地 2048 v1 通过；线上 v1 按提示修复为 v2 后通过并发布。最终实测快速连按 70 次最高分 780，刷新 780，`best_score` 仅 1 行，实际请求 `GET + PATCH` 同一 id；无运行时报错；代码树 `app/tests/gameLogic.test.js` 可见。
+  - 真实浏览器 E2E 回归 `pnpm test:e2e`：Puppeteer + 真实 API/DB，实测 2048 初始 780 → 快速连按 → 刷新 780 → DB 仅 1 行 780，PASS。
+  - 尚未覆盖：独立 QA Agent、待办 CRUD/回滚/发布页的浏览器 E2E/CI；单测为 builder 自写；持久化验收目前只覆盖 2048 最高分。
 - **App API 实测**：本地/线上 `GET /api/apps/:id/api/<table>`、`/count`、`/:id`，`POST`、`PATCH`、`DELETE`、`POST /:id/increment` 全部通过；404/未知端点返回结构化错误；新 2048 最高分经 `list_best_score/create_best_score/update_best_score` 持久化（线上 64 刷新保留）；电影节通过 `list_films/create_films/update_films/delete_films` 读写；`src/api/request.js` 每个 API 一个扁平函数。
 - **版本/回滚**：旧项目 v1 ↔ v2 回滚正常；新项目版本、代码/接口层与 schema 随版本回退、数据不回滚；公开版本保持不变直到手动发布。
 - **兼容性**：旧根布局 React 项目（`src/` + `server/`）与 `app/frontend` 项目保持可构建、可提交；旧单文件项目仍可预览；旧版本 `files = null` 走虚拟视图；新项目走 `app/` + `app/src/api/`。
