@@ -248,6 +248,13 @@ generated-project/
 - **完整 Playwright E2E + CI 回归尚未实现**；但已有 2048 真实浏览器 E2E 回归脚本 `pnpm test:e2e`（Puppeteer + 真实 API/DB）：快速连按 60 次 → 刷新 → 断言最高分不回退、DB 仅 1 行；实测 PASS（初始 780 → 刷新 780 → 1 行 780）。
 - 现有验证顺序：生成单测 → 固定棋盘方向验收 → 模拟延迟/刷新的持久化验收 → jsdom 冒烟 → 浏览器 E2E（2048）/手工验证（待办/回滚）。下一步：独立 QA Agent + 把待办/回滚/发布页固化进 Playwright CI。
 
+### 3.3.1.1 需求分析 / 方案阶段（Plan）与动态工作流
+- **先分析再开发**：新应用或会修改应用的请求，平台在写代码前自动运行独立 Plan Stage；纯问答跳过。Plan 输出《需求分析与方案》：范围/不做项、关键假设、数据模型（≤4 表/8 列、仅追加）、页面与交互、**可测试验收标准**（含常见失败模式：方向映射、合并、最高分单行/刷新、快速输入、CRUD/回滚等）、测试计划、风险。
+- Plan 保存为 `spec` artifact，同时注入 Lead（按方案实现、把验收标准传给 worker）与独立 QA（按原始需求 + 方案验收）；Plan 作为独立任务节点出现在时间线/工作流中。
+- **Dynamic workflow 接入工作流视图**：运行时会写入 `workflow_stage` 事件（stage=plan/build/qa/fix/finalize，status=started/succeeded/failed/skipped，round、detail、耗时）。既有 Workflow 视图（ReactFlow）在拓扑上方渲染**编排阶段条**，按真实执行顺序显示 `需求分析 → 开发 → 独立 QA → 修复 → 收尾`；QA 失败→Fix→QA 复验会显示轮次，纯问答会显示“已跳过”的 Plan/Build。worker 节点仍保留（Plan/QA 是独立节点）。
+- 本地实测（待办改标题）：`Plan started→succeeded → Build started→succeeded(v5) → QA started(round1)→自动提交 v6→QA succeeded → Finalize started→succeeded`；工作流视图阶段条显示「需求分析、开发、独立 QA、收尾」，QA 生成 5 个验收产物；截图 `spikes/screenshots/final-workflow-stages.png`。
+- 仍属**固定策略 + 动态执行**（平台决定阶段；分支/循环/跳过由状态驱动），还不是 durable workflow engine：阶段状态目前落在 `agent_events`，没有独立 stage 表、阶段级 timeout/cancel/resume；线上曾出现 check_app 后 run 长时间 running，下一步应补阶段状态机与超时/取消。
+
 ### 3.3.2 独立 QA Agent（自动编排，适用于任意应用，2048 只是一个 case）
 
 **定位**：QA 是独立 Agent + 平台自动阶段，不是 Lead 可选动作，也不是 builder 自测。
@@ -366,6 +373,7 @@ generated-project/
   - 持久化验收（模拟延迟 + 40 次快速方向键 + 刷新）：线上新 2048 v1（3 行）被准确拦截并给出“必须单行”错误；旧 2048 v4 与本地 2048 v1 通过；线上 v1 按提示修复为 v2 后通过并发布。最终实测快速连按 70 次最高分 780，刷新 780，`best_score` 仅 1 行，实际请求 `GET + PATCH` 同一 id；无运行时报错；代码树 `app/tests/gameLogic.test.js` 可见。
   - 真实浏览器 E2E 回归 `pnpm test:e2e`：Puppeteer + 真实 API/DB，实测 2048 初始 780 → 快速连按 → 刷新 780 → DB 仅 1 行 780，PASS。
   - 尚未覆盖：独立 QA Agent、待办 CRUD/回滚/发布页的浏览器 E2E/CI；单测为 builder 自写；持久化验收目前只覆盖 2048 最高分。
+- **Plan / 动态工作流**：本地待办改标题 run 完整走通 Plan→Build(v5)→QA(新增 5 个验收产物并自动提交 v6)→Finalize；`workflow_stage` 事件与 Workflow 视图阶段条已接入（截图 `final-workflow-stages.png`）；纯问答/无改动时会正确显示 Plan/Build 跳过；QA 失败→Fix→QA 路径已实现（最多 1 次修复/2 轮 QA）。仍缺独立 stage 持久化与阶段级超时/取消。
 - **独立 QA Agent / E2E / 隐藏回归**：
   - 自动编排：本地待办改标题 run——Lead 提交 v3 → 自动 QA 阶段（独立 worker，DeepSeek quality）生成 3 个独立验收文件（`qa-title.test.js`、`qa-todoLogic.test.js`、`e2e/qa-title.json`）→ check_app（单测+E2E场景+冒烟）通过 → 平台自动提交 v4（19 文件）→ 最终回复附 QA 总结。
   - E2E 场景：jsdom+mock 执行待办「添加→刷新→标记完成→删除」PASS；故意错误断言 FAIL；真实 Chrome + 真实 API/DB 回放 QA 的 `qa-title.json` PASS；隐藏 `qa/hidden/todo-crud.json` 真实浏览器流程 PASS（含 DB 0 行断言）。

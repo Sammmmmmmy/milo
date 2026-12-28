@@ -222,6 +222,13 @@ const zh: Record<string, string> = {
   design: "设计",
   note: "备注",
 
+  "Orchestration stages": "编排阶段",
+  Plan: "需求分析",
+  Build: "开发",
+  "Independent QA": "独立 QA",
+  Fix: "修复",
+  Finalize: "收尾",
+  Skipped: "已跳过",
   // Dynamic workflow page
   Workflow: "工作流",
   "View workflow": "查看工作流",

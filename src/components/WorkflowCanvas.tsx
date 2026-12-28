@@ -43,6 +43,51 @@ function asRecord(value: unknown): Record<string, unknown> {
     : {};
 }
 
+
+/** Dynamic orchestration stages emitted by the runtime as `workflow_stage` events. */
+type WorkflowStageItem = {
+  stage: string;
+  status: string;
+  round?: number;
+  detail?: string;
+};
+
+const STAGE_LABEL_KEY: Record<string, string> = {
+  plan: "Plan",
+  build: "Build",
+  qa: "Independent QA",
+  fix: "Fix",
+  finalize: "Finalize",
+};
+
+function stageTimeline(events: AgentEvent[]): WorkflowStageItem[] {
+  const items: WorkflowStageItem[] = [];
+  for (const event of events) {
+    if (event.type !== "workflow_stage") continue;
+    const payload = asRecord(event.payload);
+    const stage = asString(payload.stage);
+    if (!stage) continue;
+    const status = asString(payload.status) || "started";
+    const round = typeof payload.round === "number" ? payload.round : undefined;
+    const detail = asString(payload.detail);
+    const last = items[items.length - 1];
+    if (last && last.stage === stage && last.round === round && status !== "started") {
+      last.status = status;
+      if (detail) last.detail = detail;
+    } else if (status === "started" || !last || last.stage !== stage || last.round !== round) {
+      items.push({ stage, status, round, detail: detail || undefined });
+    }
+  }
+  return items;
+}
+
+function stageTone(status: string): { dot: string; chip: string } {
+  if (status === "succeeded") return { dot: "bg-emerald-500", chip: "border-emerald-200 bg-emerald-50 text-emerald-700" };
+  if (status === "failed") return { dot: "bg-rose-500", chip: "border-rose-200 bg-rose-50 text-rose-700" };
+  if (status === "skipped") return { dot: "bg-slate-300", chip: "border-slate-200 bg-slate-50 text-slate-400" };
+  return { dot: "bg-indigo-500 animate-pulse", chip: "border-indigo-200 bg-indigo-50 text-indigo-700" };
+}
+
 function durationSeconds(start: string, end: string | null): number | null {
   if (!end) return null;
   const startMs = new Date(start).getTime();
@@ -668,6 +713,7 @@ export default function WorkflowCanvas({ projectId }: { projectId: string }) {
     .reverse()
     .find((event) => event.type === "assistant_message");
   const finalReply = finalReplyEvent ? asString(finalReplyEvent.payload.content) : "";
+  const stageItems = stageTimeline(events);
 
   function workerLabel(count: number): string {
     if (count === 0) return t("Direct");
@@ -843,6 +889,32 @@ export default function WorkflowCanvas({ projectId }: { projectId: string }) {
           </button>
         </span>
       </div>
+
+      {stageItems.length > 0 ? (
+        <div className="flex flex-wrap items-center gap-1.5 border-b border-slate-200 bg-white px-3 py-2">
+          <span className="mr-1 text-[10px] font-semibold uppercase tracking-wide text-slate-400">
+            {t("Orchestration stages")}
+          </span>
+          {stageItems.map((item, index) => {
+            const tone = stageTone(item.status);
+            return (
+              <span key={`${item.stage}-${item.round ?? 0}-${index}`} className="inline-flex items-center gap-1">
+                {index > 0 ? <span className="px-0.5 text-[10px] text-slate-300">→</span> : null}
+                <span
+                  title={item.detail}
+                  className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[10px] font-semibold ${tone.chip}`}
+                >
+                  <span className={`h-1.5 w-1.5 rounded-full ${tone.dot}`} />
+                  {t(STAGE_LABEL_KEY[item.stage] ?? item.stage)}
+                  {item.round && item.round > 1 ? ` · R${item.round}` : ""}
+                  {item.status === "skipped" ? ` · ${t("Skipped")}` : ""}
+                  {item.status === "failed" ? ` · ${t("Failed")}` : ""}
+                </span>
+              </span>
+            );
+          })}
+        </div>
+      ) : null}
 
       <div className="relative min-h-0 flex-1 bg-[#f8fafc]">
         <ReactFlow

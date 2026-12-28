@@ -1,4 +1,4 @@
-import { ToolLoopAgent, isStepCount, tool } from "ai";
+import { ToolLoopAgent, generateText, isStepCount, tool } from "ai";
 import type { ModelMessage, Tool } from "ai";
 import { createDeepSeek } from "@ai-sdk/deepseek";
 import { z } from "zod";
@@ -310,8 +310,9 @@ function buildLeadInstructions(input: {
   project: Project;
   currentVersion: Version | null;
   language: "en" | "zh";
+  plan?: { id: string; content: string } | null;
 }): string {
-  const { project, currentVersion, language } = input;
+  const { project, currentVersion, language, plan } = input;
   const schemaJson = JSON.stringify(project.schemaSnapshot, null, 2);
   return `You are Milo, the main conversation agent for Milo, an app-building platform.
 
@@ -320,7 +321,16 @@ Preferred user-facing language: ${languageName(language)}. Write every user-faci
 Users can attach images to chat messages; attached images are part of the conversation. Inspect them directly when they are relevant, and pass visual requirements to workers in the brief.
 
 You are a player-coach: you can do the work yourself and you can delegate to workers. You own the final reply and the version. You have up to ${LEAD_STEP_BUDGET} model steps in this run (configured by MILO_LEAD_MAX_STEPS); a worker gets its own budget of up to ${WORKER_STEP_BUDGET} steps. Choose direct work or delegation based on what will finish reliably within budget — do not run out of steps with the work uncommitted.
-You have these tools:
+${
+    plan
+      ? `A Requirements Analysis & Solution Design stage already ran before you. Artifact: ${plan.id}. Follow its scope, data model, interactions and acceptance criteria; pass the relevant acceptance criteria to workers and do not silently drop requirements. If implementation reality conflicts with the plan, state the adaptation briefly.
+<requirements_plan>
+${plan.content}
+</requirements_plan>
+
+`
+      : ""
+  }You have these tools:
 ${describeTools(LEAD_TOOL_NAMES)}
 
 ${WORKSPACE_RULES}
@@ -389,8 +399,9 @@ function buildWorkerInstructions(input: {
   includeCurrentApp: boolean;
   language: "en" | "zh";
   originalRequest?: string;
+  planText?: string;
 }): string {
-  const { project, spec, artifacts, currentVersion, includeCurrentApp, language, originalRequest } = input;
+  const { project, spec, artifacts, currentVersion, includeCurrentApp, language, originalRequest, planText } = input;
   const schemaJson = JSON.stringify(project.schemaSnapshot, null, 2);
   let currentAppBlock = "";
   if (includeCurrentApp && currentVersion) {
@@ -435,6 +446,10 @@ function buildWorkerInstructions(input: {
   const originalRequestBlock = originalRequest
     ? `\n\nOriginal user request (verbatim; use this as the source of truth for QA acceptance criteria):\n<original_user_request>\n${originalRequest}\n</original_user_request>`
     : "";
+  const planBlock =
+    spec.mode === "qa" && planText
+      ? `\n\nRequirements analysis & solution plan from the Plan stage (use its acceptance criteria as additional QA source; verify against the original request too):\n<requirements_plan>\n${planText}\n</requirements_plan>`
+      : "";
 
   const artifactBlocks = artifacts.length
     ? `\n\nArtifacts from the Lead / previous workers:\n${artifacts
@@ -456,6 +471,7 @@ Your objective: ${spec.objective}
 The Lead's instructions for you:
 ${spec.instructions}
 ${originalRequestBlock}
+${planBlock}
 ${qaBlock}
 
 ${PLATFORM_RULES}
@@ -900,6 +916,134 @@ function makeQueryAppDataTool(projectId: string) {
   });
 }
 
+function shouldRunPlanStage(currentVersion: Version | null, request: string): boolean {
+  if (!currentVersion) return true;
+  const text = request.trim();
+  if (!text) return false;
+  return /(做|生成|创建|实现|添加|新增|加上|修改|改成|改为|改一下|调整|优化|修复|修一下|删除|移除|去掉|重做|重构|更新|换成|build|create|make|add|update|change|fix|implement|redesign|refactor|remove|delete|edit|modify)/i.test(
+    text,
+  );
+}
+
+const PLAN_SYSTEM_PROMPT = `You are the Requirements Analysis & Solution Design stage (Plan) for Milo, an app-building platform. You run BEFORE any code is written. Your job is to turn the user's request into a concise, testable plan that builders and the independent QA stage will follow.
+
+Do NOT write code, file lists, or tool instructions. Output in the user's language, structured markdown:
+1. 需求复述与范围 — what is in scope and explicitly out of scope.
+2. 关键假设与默认决策 — resolve ambiguities with sensible defaults (do not block); state them.
+3. 信息架构 / 数据模型 — tables/columns/types (respect platform limits: max 4 tables, 8 columns each, no foreign keys; for existing apps only additive changes, preserve existing schema). Include exactly what needs persistence.
+4. 页面 / 组件 / 交互 — key screens, entry points, forms, empty/error/loading states, filters, refresh behavior, confirmations, keyboard/touch controls.
+5. 验收标准 — a testable checklist for the request. Be explicit about common failure modes that must be verified:
+   - game/rule correctness: e.g. arrow directions map right=right/down=down and merge/score rules; fixed-board cases;
+   - persistence: one singleton row where required, reload/refresh consistency, rapid-input writes not lost, load highest/oldest correctly, no duplicate creates;
+   - CRUD: add/toggle/delete/filter/reload; rollback + continue editing;
+   - UI: labels/copy, empty states, responsive layout, no runtime errors.
+6. 测试计划 — pure-logic unit tests + user-flow E2E scenarios + platform checks (direction/persistence/smoke where applicable). State which risks cannot be unit-tested.
+7. 风险与取舍 — top risks and how the build should avoid them.
+
+Keep it compact: ~600–1200 Chinese characters for a new app; for a small edit a targeted plan under ~300 characters. No code.`;
+
+async function runPlanStage(input: {
+  projectId: string;
+  runId: string;
+  emit: AgentEventEmitter;
+  project: Project;
+  currentVersion: Version | null;
+  language: "en" | "zh";
+  originalRequest: string;
+}): Promise<{ id: string; content: string }> {
+  const { projectId, runId, emit, project, currentVersion, language, originalRequest } = input;
+  const provider = getProvider();
+  const roleTitle = "需求分析与方案";
+  const spec: WorkerSpec = {
+    roleTitle,
+    objective: "Analyze requirements and produce a testable implementation plan before coding.",
+    instructions: PLAN_SYSTEM_PROMPT,
+    capabilities: ["read", "artifact"],
+  };
+  const taskId = await createTask({
+    runId,
+    projectId,
+    taskIndex: 0,
+    roleTitle,
+    capabilities: spec.capabilities,
+    workerSpec: spec,
+  });
+  const startedAt = Date.now();
+  await emit({ type: "workflow_stage", stage: "plan", status: "started", taskId });
+  await emit({
+    type: "worker_started",
+    taskId,
+    roleTitle,
+    capabilities: spec.capabilities,
+    objective: spec.objective,
+    reason: "自动编排：先分析需求与确定方案，再开发",
+  });
+  try {
+    const currentFiles = currentVersion?.files ? Object.keys(currentVersion.files) : [];
+    const context = [
+      `Project: ${project.name}`,
+      currentVersion
+        ? `Existing app: current version v${currentVersion.number}${currentVersion.summary ? ` — ${currentVersion.summary}` : ""}; files: ${currentFiles.join(", ") || "(none)"}`
+        : "Existing app: none (new project).",
+      `Current schema:\n${JSON.stringify(project.schemaSnapshot, null, 2)}`,
+      `User request (verbatim):\n<user_request>\n${originalRequest}\n</user_request>`,
+    ].join("\n\n");
+    const result = await generateText({
+      model: provider(workerModelId("quality")),
+      system: PLAN_SYSTEM_PROMPT,
+      prompt: `${context}\n\nGenerate the requirements analysis and solution plan in ${languageName(language)}.`,
+      maxOutputTokens: 5000,
+      providerOptions: DEEPSEEK_PROVIDER_OPTIONS as never,
+    });
+    const content = result.text?.trim();
+    if (!content) throw new Error("Plan stage produced an empty plan");
+    const artifact = await saveArtifact({
+      projectId,
+      runId,
+      taskId,
+      kind: "spec",
+      content: `# 需求分析与方案\n\n${content}`,
+    });
+    const durationMs = Date.now() - startedAt;
+    const taskResult = {
+      ok: true,
+      summary: content.slice(0, 1200),
+      artifacts: [{ id: artifact.id, kind: artifact.kind }],
+      steps: 0,
+    };
+    await finishTask(taskId, "succeeded", taskResult, result.usage);
+    await emit({
+      type: "worker_finished",
+      taskId,
+      roleTitle,
+      ok: true,
+      summary: content.slice(0, 1200),
+      version: null,
+      artifacts: [{ id: artifact.id, kind: artifact.kind }],
+      durationMs,
+      usage: result.usage,
+    });
+    await emit({ type: "workflow_stage", stage: "plan", status: "succeeded", taskId, durationMs });
+    return { id: artifact.id, content };
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    await finishTask(taskId, "failed", { ok: false, error: message, summary: "" }, null).catch(() => undefined);
+    await emit({
+      type: "worker_finished",
+      taskId,
+      roleTitle,
+      ok: false,
+      error: message,
+      summary: "",
+      version: null,
+      artifacts: [],
+      durationMs: Date.now() - startedAt,
+    });
+    await emit({ type: "workflow_stage", stage: "plan", status: "failed", taskId, detail: message });
+    throw new Error(`Plan stage (requirements analysis) failed: ${message}`);
+  }
+}
+
 const QA_TEST_PATH = /^(?:app\/)?tests\/(?:qa-[A-Za-z0-9._-]+\.test\.js|e2e\/qa-[A-Za-z0-9._-]+\.json)$/;
 
 type QaStageResult = {
@@ -923,10 +1067,11 @@ async function runIndependentQaStage(input: {
   runId: string;
   language: "en" | "zh";
   originalRequest: string;
+  planText?: string;
   round: number;
   emit: AgentEventEmitter;
 }): Promise<QaStageResult> {
-  const { projectId, runId, language, originalRequest, round, emit } = input;
+  const { projectId, runId, language, originalRequest, planText, round, emit } = input;
   const provider = getProvider();
   const project = await getProject(projectId);
   const currentVersion = await getCurrentVersion(projectId);
@@ -953,6 +1098,7 @@ async function runIndependentQaStage(input: {
     workerSpec: spec,
   });
   const startedAt = Date.now();
+  await emit({ type: "workflow_stage", stage: "qa", status: "started", round, taskId });
   await emit({
     type: "worker_started",
     taskId,
@@ -987,6 +1133,7 @@ async function runIndependentQaStage(input: {
         includeCurrentApp: true,
         language,
         originalRequest,
+        planText,
       }),
       tools: qaTools,
       stopWhen: isStepCount(QA_STEP_BUDGET),
@@ -1073,6 +1220,15 @@ ${originalRequest}` }],
     usage,
     qaFiles,
   });
+  await emit({
+    type: "workflow_stage",
+    stage: "qa",
+    status: ok ? "succeeded" : "failed",
+    round,
+    taskId,
+    durationMs,
+    detail: ok ? undefined : errors.slice(0, 2).join(" | "),
+  });
   return { ok, errors, summary, taskId, qaFiles, version };
 }
 
@@ -1101,6 +1257,23 @@ export async function executeAgentRun(
     })();
 
     let workersStarted = 0;
+    let plan: { id: string; content: string } | null = null;
+    if (shouldRunPlanStage(currentVersion, latestUserRequest || userMessage)) {
+      plan = await runPlanStage({
+        projectId,
+        runId,
+        emit,
+        project,
+        currentVersion,
+        language,
+        originalRequest: latestUserRequest || userMessage,
+      });
+      // Reserve taskIndex 0 for the Plan stage so workers use 1..N.
+      workersStarted = 1;
+    } else {
+      await emit({ type: "workflow_stage", stage: "plan", status: "skipped", detail: "No build/change intent (question or tiny read-only request)" });
+    }
+    await emit({ type: "workflow_stage", stage: "build", status: "started" });
 
     const spawnWorker = tool({
       description:
@@ -1354,6 +1527,7 @@ export async function executeAgentRun(
         project,
         currentVersion,
         language,
+        plan,
       }),
       tools: leadTools,
       stopWhen: isStepCount(LEAD_STEP_BUDGET),
@@ -1406,12 +1580,22 @@ export async function executeAgentRun(
     // and restricted tools; it adds app/tests/qa-*.test.js and runs check_app.
     // If QA fails, the Lead gets its findings and a fix round; QA then re-runs.
     const versionAfterLead = await getCurrentVersion(projectId);
+    const buildProducedVersion = Boolean(versionAfterLead && versionAfterLead.id !== runStartVersionId);
+    await emit({
+      type: "workflow_stage",
+      stage: "build",
+      status: buildProducedVersion ? "succeeded" : "skipped",
+      detail: buildProducedVersion
+        ? `version v${versionAfterLead?.number}`
+        : "No new version (answer-only or no changes)",
+    });
     if (versionAfterLead && versionAfterLead.id !== runStartVersionId) {
       let qa = await runIndependentQaStage({
         projectId,
         runId,
         language,
         originalRequest: latestUserRequest || userMessage,
+        planText: plan?.content,
         round: 1,
         emit,
       });
@@ -1422,14 +1606,17 @@ export async function executeAgentRun(
           { role: "assistant", content: finalText },
           { role: "user", content: qaFeedback },
         ];
+        await emit({ type: "workflow_stage", stage: "fix", status: "started", round: 1 });
         const fixResult = await lead.generate({ messages: fixMessages });
         finalResult = fixResult;
         finalText = fixResult.text?.trim() || finalText;
+        await emit({ type: "workflow_stage", stage: "fix", status: "succeeded", round: 1 });
         qa = await runIndependentQaStage({
           projectId,
           runId,
           language,
           originalRequest: latestUserRequest || userMessage,
+          planText: plan?.content,
           round: 2,
           emit,
         });
@@ -1446,6 +1633,7 @@ export async function executeAgentRun(
       }
     }
 
+    await emit({ type: "workflow_stage", stage: "finalize", status: "started" });
     await finishRunSuccess(runId, finalText, finalResult.usage);
     await emit({ type: "assistant_message", content: finalText });
     await emit({
@@ -1454,6 +1642,7 @@ export async function executeAgentRun(
       status: "succeeded",
       usage: finalResult.usage,
     });
+    await emit({ type: "workflow_stage", stage: "finalize", status: "succeeded" });
     return { ok: true };
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
@@ -1463,6 +1652,7 @@ export async function executeAgentRun(
       console.error("[agent] failed to persist failed run", dbError);
     }
     try {
+      await emit({ type: "workflow_stage", stage: "finalize", status: "failed", detail: message });
       await emit({ type: "run_failed", runId, error: message });
     } catch (emitError) {
       console.error("[agent] failed to emit run_failed", emitError);

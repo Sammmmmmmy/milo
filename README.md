@@ -50,6 +50,7 @@
 - **运行时隔离**：生成应用运行在 `sandbox="allow-scripts allow-forms"` iframe；CSP `default-src 'none'`、`form-action 'none'`、`connect-src 'none'`；允许 JS 处理表单事件，但真实表单提交与外部网络被阻止；数据只能走注入 SDK 的 postMessage 桥。
 - **自动检验（单测 + 独立方向验收 + 运行时冒烟）**：
   - **生成项目单测**：新项目必须在 `app/tests/*.test.js` 写 `node:test` + `node:assert/strict` 单测；`check_app`/`commit_version` 用 esbuild 打包并在独立 Node 进程中运行；失败不建版本；测试随源码展示/导出；
+  - **Plan / 需求分析阶段（自动编排）**：新应用或会修改应用的请求，在写代码前先由独立 Plan 阶段产出《需求分析与方案》（范围/假设/数据模型/交互/可测试验收标准/测试计划/风险），保存为 `spec` artifact，并注入 Lead 与独立 QA；纯问答跳过。工作流视图会显示 `需求分析 → 开发 → 独立 QA → 修复 → 收尾` 的动态阶段条（含轮次/跳过/失败）。
   - **QA Agent（独立编排）**：每次运行只要产生了新版本，平台会自动进入独立 QA Stage（独立上下文/角色/工具、原始需求原文直传、DeepSeek quality 模型）：只允许写 `app/tests/qa-*.test.js`（纯逻辑单测）和 `app/tests/e2e/qa-*.json`（通用 UI 流程场景），不能改业务源码、删除/弱化测试或提交；运行 `check_app`（单测 + E2E 场景 + 方向/持久化验收 + 冒烟）。通过后平台自动提交 QA 测试/场景（版本 +1）；失败则把 QA 发现交回 Lead 修复并再跑一轮 QA，仍失败则 run 失败。QA 产出在代码面板/导出中可见。
   - **E2E 场景（QA 编写）**：JSON DSL（fill/click/press/expectText/expectNoText/reload/wait），`check_app` 用 jsdom + mock SDK 执行；同一套场景可用真实 Chrome + 真实 API/DB 回放（`scripts/qa-e2e-scenarios.mjs`）。
   - **隐藏回归集**：`qa/hidden/`（例如 todo-crud.json）+ 平台内部 2048 方向/持久化门禁不进入生成项目；Builder/QA 不可见（防过拟合），但用户/evaluator/CI 可见可审；`pnpm test:qa-hidden`、`pnpm test:e2e`。
