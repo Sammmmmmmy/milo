@@ -257,7 +257,7 @@ generated-project/
   - Plan/QA/Lead/worker 产出时自己调用 `save_artifact(type, name, content)`；实测 Plan 登记 `type=markdown`、name「空状态快捷键提示需求与方案」，QA 登记 `type=markdown`、name「独立 QA 验收报告」；
   - 旧数据迁移：`type=markdown`，name 取旧 title/首行标题（「需求分析与方案」「独立 QA 验收报告」），不再出现 `spec`/`qa-report` 或中英混杂；
   - 产物 tab 改版为**左侧目录 + 右侧阅读**双栏（替代手风琴，更简约高级）：
-    * 顶部 tab 显示 `产物 · N`（与 `版本 · N` 一致）；左栏不再重复数量；每条 = 文档图标 + 产物名称 + type 文件类型 + Agent + Run；选中项细指示条 + 白色浅浮层；
+    * 顶部 tab 显示 `产物 · N`（与 `版本 · N` 一致）；左栏不显示标题/说明，列表直接开始；每条 = 文档图标 + 产物名称 + type 文件类型 + Agent + Run；选中项细指示条 + 白色浅浮层；
     * 右栏：type 标签、Agent/Run/时间/字数、复制按钮、产物名称、Markdown 阅读区（max-w 720、舒适行高）；
     * 移动端：目录 → 点击进入阅读 → 返回；实测 7 个产物、切换/复制/阅读正常，截图 `final-artifacts-reading.png`。
 - 仍属**固定策略 + 动态执行**（平台决定阶段；分支/循环/跳过由状态驱动），还不是 durable workflow engine：阶段状态目前落在 `agent_events`，没有独立 stage 表、阶段级 timeout/cancel/resume；线上曾出现 check_app 后 run 长时间 running，下一步应补阶段状态机与超时/取消。

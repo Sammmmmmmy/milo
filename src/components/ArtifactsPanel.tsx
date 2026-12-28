@@ -147,17 +147,7 @@ export default function ArtifactsPanel({ projectId }: { projectId: string }) {
           selected ? "hidden lg:flex" : "flex"
         } w-full shrink-0 flex-col border-r border-slate-200/70 bg-[#fbfbfd] lg:w-[336px]`}
       >
-        <div className="px-5 pb-3 pt-5">
-          <div className="flex items-baseline gap-2">
-            <h2 className="text-[15px] font-semibold tracking-tight text-slate-900">
-              {t("Agent-registered artifacts")}
-            </h2>
-          </div>
-          <p className="mt-1 text-[11px] leading-4 text-slate-400">
-            {t("type (file) + name, registered by the producing agent")}
-          </p>
-        </div>
-        <div className="scrollbar-thin min-h-0 flex-1 overflow-y-auto px-2.5 pb-4">
+        <div className="scrollbar-thin min-h-0 flex-1 overflow-y-auto px-2.5 pb-4 pt-4">
           {artifacts.map((artifact) => {
             const active = artifact.id === selectedId;
             return (
